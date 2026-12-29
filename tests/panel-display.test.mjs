@@ -122,7 +122,7 @@ function auto(overrides = {}) {
     pending: false,
     startedAt: 0,
     checkedAt: 0,
-    note: L("真实改写验证为可选项，仅在你点击时运行。"),
+    note: L("真实改写验证为可选项，仅在你点击“开始观察”后运行；观察期插件运行期间每 30 秒自动复检，也可随时手动复检或取消。"),
     ...overrides,
   };
 }
@@ -320,7 +320,10 @@ test("configured 显示为已配置成功态且不会升级为已验证", async 
   assert.ok(detail.cards.includes("动态验证（可选）"));
   assert.match(detail.text, /配置齐全即已完成/);
   assert.match(detail.text, /验证真实改写（可选）/);
-  assert.match(detail.text, /真实改写验证为可选项，仅在你点击时运行/);
+  assert.match(detail.text, /真实改写验证为可选项，仅在你点击“开始观察”后运行/);
+  assert.match(detail.text, /每 30 秒自动复检/);
+  assert.match(detail.text, /满足条件自动完成/);
+  assert.doesNotMatch(detail.text, /不会自动触发或轮询|回面板复检|动态验证也只在你点击时运行|动态验证均为可选，只在你点击时运行/);
   assert.doesNotMatch(detail.text, /[①②③]/);
   assert.equal(button(detail, "运行后端自检").disabled, false);
   assert.equal(button(detail, "显式运行 RTK").disabled, false);
@@ -331,7 +334,7 @@ test("configured 显示为已配置成功态且不会升级为已验证", async 
     snapshot({
       state: "configured",
       lang: "en",
-      auto: { note: L("Real-rewrite verification is optional and runs only when you start it.", "Real-rewrite verification is optional and runs only when you start it.") },
+      auto: { note: L("Real-rewrite verification is optional and runs only after you press Start watching; while the plugin runs it re-checks every 30 seconds during observation, and you can re-check manually or cancel at any time.", "Real-rewrite verification is optional and runs only after you press Start watching; while the plugin runs it re-checks every 30 seconds during observation, and you can re-check manually or cancel at any time.") },
     }),
   );
   const enOverview = viewInfo(enApp.render());
@@ -342,7 +345,8 @@ test("configured 显示为已配置成功态且不会升级为已验证", async 
   assert.doesNotMatch(enDetail.text, /not run|not started|unverified|has not been run/i);
   assert.ok(enDetail.cards.includes("Dynamic verification (optional)"));
   assert.match(enDetail.text, /A fully configured chain is already complete/);
-  assert.match(enDetail.text, /Real-rewrite verification is optional and runs only when you start it/);
+  assert.match(enDetail.text, /Real-rewrite verification is optional and runs only after you press Start watching/);
+  assert.match(enDetail.text, /re-checks every 30 seconds/);
   assert.equal(button(enDetail, "Run backend self-check").disabled, false);
   assert.equal(button(enDetail, "Run explicit RTK check").disabled, false);
   assert.equal(button(enDetail, "Start watching").disabled, false);
@@ -382,6 +386,11 @@ test("观察中提供复检与取消观察并按原操作发送请求", async ()
   const watching = detail.callouts.find((c) => c.title === "正在观察");
   assert.ok(watching);
   assert.equal(watching.tone, "accent");
+  assert.match(watching.text, /正常使用工具/);
+  assert.match(watching.text, /每 30 秒自动复检/);
+  assert.match(watching.text, /满足条件后自动完成/);
+  assert.match(watching.text, /手动/);
+  assert.match(detail.text, /插件运行期间每 30 秒自动复检/);
   assert.ok(button(detail, "复检"));
   assert.ok(button(detail, "取消观察"));
   assert.equal(button(detail, "开始观察"), undefined);
@@ -491,8 +500,12 @@ test("证据不足与验证失败仅在验证区提示，不把配置标成失�
 test("verify 默认文案强调可选且动态判定与失效边界保持不变", async () => {
   const idle = verify.blankAuto();
   assert.match(idle.note.zh, /可选/);
+  assert.match(idle.note.zh, /30 秒自动复检/);
+  assert.match(idle.note.zh, /手动复检或取消/);
   assert.doesNotMatch(idle.note.zh, /尚未开始|尚未运行|未运行|未开始|未验证|已配置未验证/);
   assert.match(idle.note.en, /optional/i);
+  assert.match(idle.note.en, /every 30 seconds/);
+  assert.match(idle.note.en, /re-check manually or cancel/);
   assert.doesNotMatch(idle.note.en, /not run|not started|has not|unverified/i);
 
   const detection = (state = "configured", fp = "fp-1") => ({

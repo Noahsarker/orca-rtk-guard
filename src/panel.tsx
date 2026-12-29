@@ -455,8 +455,8 @@ function overview(d: Snapshot) {
       >
         <Text size="sm">
           {t(
-            "打开面板只读取配置、可执行文件与原生统计，不会自动修改配置、启停代理或安装工具。任何修复都先生成预览，由你确认后才写入，并保留仅含被改动段或键的备份用于回滚与复检。动态验证也只在你点击时运行。",
-            "Opening the panel only reads configuration, executables and native stats; it never edits configuration, starts/stops proxies or installs tools. Every repair first prepares a preview and writes only after you confirm, keeping a backup of just the touched section or key for rollback and re-check. Dynamic verification also runs only when you press it.",
+            "打开面板只读取配置、可执行文件与原生统计，不会自动修改配置、启停代理或安装工具。任何修复都先生成预览，由你确认后才写入，并保留仅含被改动段或键的备份用于回滚与复检。动态验证由你点击开始；开始观察后插件运行期间每 30 秒自动复检，也可随时手动复检或取消。",
+            "Opening the panel only reads configuration, executables and native stats; it never edits configuration, starts/stops proxies or installs tools. Every repair first prepares a preview and writes only after you confirm, keeping a backup of just the touched section or key for rollback and re-check. Dynamic verification starts when you press it; once watching, the plugin re-checks every 30 seconds while running, and you can re-check manually or cancel at any time.",
           )}
         </Text>
       </Callout>
@@ -649,8 +649,8 @@ function autoBlock(agentId: AgentId, auto: AutoView, locked: boolean, ready: boo
       </Row>
       <Text size="sm" muted>
         {t(
-          "流程：开始观察（记录原生统计与会话基线）→ 在目标智能体执行真实操作（如 git status）→ 回面板复检。观察期间仅运行目标智能体，避免其他智能体共用压缩计数。",
-          "Flow: start watching (records native stats and session baseline) → perform a real action in the target agent (such as git status) → re-check here. Use only the target agent while watching so other agents do not share the compression counters.",
+          "流程：开始观察（记录原生统计与会话基线）→ 在目标智能体正常使用工具（如 git status）→ 观察期插件运行期间每 30 秒自动复检，满足条件自动完成；也可手动复检或取消。观察期间仅运行目标智能体，避免其他智能体共用压缩计数。",
+          "Flow: start watching (records native stats and session baseline) → use the target agent normally (such as git status) → while the plugin runs it re-checks every 30 seconds during observation and completes automatically when conditions are met; you can also re-check manually or cancel. Use only the target agent while watching so other agents do not share the compression counters.",
         )}
       </Text>
       <Text size="sm">
@@ -671,8 +671,8 @@ function autoBlock(agentId: AgentId, auto: AutoView, locked: boolean, ready: boo
         >
           <Text size="sm">
             {t(
-              "在目标智能体完成真实操作后点击“复检”。若计数、节省、会话或归因条件未满足，可继续操作后再次复检，或取消本次观察；这只影响本验证，不代表链路配置失败。",
-              "Press Re-check after real activity in the target agent. If count, savings, session or attribution conditions are not met, do more activity and re-check, or cancel; this affects only this optional check, not the configured chain.",
+              "开始观察后，请在目标智能体正常使用工具。插件运行期间每 30 秒自动复检，满足条件后自动完成；也可点击“复检”手动触发，或取消本次观察。若计数、节省、会话或归因条件未满足，会继续观察；这只影响本验证，不代表链路配置失败。",
+              "After starting, use the target agent normally. While the plugin runs it re-checks automatically every 30 seconds and completes when conditions are met; you can also press Re-check manually or cancel. If count, savings, session or attribution conditions are not met, watching continues; this affects only this optional check, not the configured chain.",
             )}
           </Text>
         </Callout>
@@ -764,12 +764,12 @@ function verificationCard(a: AgentReport, view: VerificationView, locked: boolea
         <Text size="sm" muted>
           {a.id === "opencode"
             ? t(
-                "配置齐全即已完成；以下验证均为可选，只在你点击时运行，不会自动触发或轮询。只有“验证真实改写（可选）”关联到真实智能体操作与压缩结果时，该链路才显示“已验证”。",
-                "A fully configured chain is already complete. The checks below are optional and run only when clicked, never automatically or by polling. The chain shows Verified only when real-rewrite verification ties real agent activity to compression results.",
+                "配置齐全即已完成；以下验证均为可选，后端自检只在你点击时运行。只有“验证真实改写（可选）”在开始观察后、插件运行期间每 30 秒自动复检（也可手动触发或取消），并关联到真实智能体操作与压缩结果时，该链路才显示“已验证”。",
+                "A fully configured chain is already complete. The checks below are optional; backend self-check runs only when clicked. Only Verify real rewriting (optional) re-checks automatically every 30 seconds while the plugin runs after you start watching (you can also re-check manually or cancel), and the chain shows Verified only when it ties real agent activity to compression results.",
               )
             : t(
-                "配置齐全即已完成；以下三层验证均为可选，互不替代，只在你点击时运行，不会自动触发或轮询。只有“验证真实改写（可选）”关联到真实智能体操作与压缩结果时，该链路才显示“已验证”。",
-                "A fully configured chain is already complete. The three checks below are optional, independent and run only when clicked, never automatically or by polling. The chain shows Verified only when real-rewrite verification ties real agent activity to compression results.",
+                "配置齐全即已完成；以下三层验证均为可选，互不替代；后端自检与显式运行只在你点击时运行，只有“验证真实改写（可选）”在开始观察后、插件运行期间每 30 秒自动复检（也可手动触发或取消）。只有它关联到真实智能体操作与压缩结果时，该链路才显示“已验证”。",
+                "A fully configured chain is already complete. The three checks below are optional and independent; backend self-check and explicit run happen only when clicked. Only Verify real rewriting (optional) re-checks automatically every 30 seconds while the plugin runs after you start watching (you can also re-check manually or cancel). The chain shows Verified only when it ties real agent activity to compression results.",
               )}
         </Text>
 

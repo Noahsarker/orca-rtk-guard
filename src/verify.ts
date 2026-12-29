@@ -53,8 +53,8 @@ export function blankAuto(note?: L): StoredAuto {
     startedAt: 0,
     checkedAt: 0,
     note: note ?? {
-      zh: "真实改写验证为可选项，仅在你点击时运行。",
-      en: "Real-rewrite verification is optional and runs only when you start it.",
+      zh: "真实改写验证为可选项，仅在你点击“开始观察”后运行；观察期插件运行期间每 30 秒自动复检，也可随时手动复检或取消。",
+      en: "Real-rewrite verification is optional and runs only after you press Start watching; while the plugin runs it re-checks every 30 seconds during observation, and you can re-check manually or cancel at any time.",
     },
   };
 }
@@ -463,12 +463,12 @@ export async function autoStart(
   const guidance: L =
     agent === "opencode"
       ? {
-          zh: "已记录 ecotokens 今日统计基线。请只运行 OpenCode v2 并执行一次会产生工具输出的操作，保持目标工作区为焦点，然后点击“复检”；期间不要同时运行其他可能使用 ecotokens 的智能体。",
-          en: "Recorded the ecotokens today baseline. Run only OpenCode v2 for one operation that produces tool output, keep its workspace focused, then press Re-check; do not run other agents that may use ecotokens in the meantime.",
+          zh: "已记录 ecotokens 今日统计基线。请只运行 OpenCode v2 并正常使用工具（如执行一次会产生工具输出的操作），保持目标工作区为焦点；插件运行期间每 30 秒自动复检，满足条件自动完成，也可点击“复检”手动触发或取消观察。期间不要同时运行其他可能使用 ecotokens 的智能体。",
+          en: "Recorded the ecotokens today baseline. Run only OpenCode v2 and use tools normally (for example one operation that produces tool output), keeping its workspace focused; while the plugin runs it re-checks every 30 seconds during observation and completes automatically when conditions are met, or press Re-check manually or cancel. Do not run other agents that may use ecotokens in the meantime.",
         }
       : {
-          zh: `已记录 RTK 原生统计基线。请只运行 ${NAMES[agent]} 并执行一次会产生工具调用的操作，保持目标工作区为焦点，然后点击“复检”；期间不要同时运行其他使用 RTK 的智能体。`,
-          en: `Recorded the RTK native stats baseline. Run only ${NAMES[agent]} for one operation that makes a tool call, keep its workspace focused, then press Re-check; do not run other agents that use RTK in the meantime.`,
+          zh: `已记录 RTK 原生统计基线。请只运行 ${NAMES[agent]} 并正常使用工具（如执行一次会产生工具调用的操作），保持目标工作区为焦点；插件运行期间每 30 秒自动复检，满足条件自动完成，也可点击“复检”手动触发或取消观察。期间不要同时运行其他使用 RTK 的智能体。`,
+          en: `Recorded the RTK native stats baseline. Run only ${NAMES[agent]} and use tools normally (for example one operation that makes a tool call), keeping its workspace focused; while the plugin runs it re-checks every 30 seconds during observation and completes automatically when conditions are met, or press Re-check manually or cancel. Do not run other agents that use RTK in the meantime.`,
         };
   return {
     phase: "pending",
@@ -509,8 +509,8 @@ export async function autoCheck(
       pending: true,
       checkedAt: now,
       note: {
-        zh: "该智能体的链路当前未全部就绪，本次复检无法验证真实改写；请先修复未就绪的段并重新检查，再继续复检。此提示仅针对本次可选验证。",
-        en: "This agent's chain is not fully ready, so this check cannot verify real rewriting. Fix the not-ready segments, refresh, and re-check; this notice concerns only this optional verification.",
+        zh: "该智能体的链路当前未全部就绪，本次复检无法验证真实改写；请先修复未就绪的段并重新检查，修复后观察期插件会继续每 30 秒自动复检，也可手动复检。此提示仅针对本次可选验证。",
+        en: "This agent's chain is not fully ready, so this check cannot verify real rewriting. Fix the not-ready segments and refresh; during observation the plugin will keep re-checking automatically every 30 seconds, or you can re-check manually. This notice concerns only this optional verification.",
       },
     };
   const sess = await readSessions(list);
@@ -552,8 +552,8 @@ export async function autoCheck(
         pending: true,
         checkedAt: now,
         note: {
-          zh: `尚未观察到 ecotokens 今日拦截数增量（基线 ${auto.baseline.interceptions} → 当前 ${c.interceptions}）。在 OpenCode 中执行一次工具操作后再次复检。`,
-          en: `No ecotokens today interception increase yet (baseline ${auto.baseline.interceptions} → current ${c.interceptions}). Perform a tool operation in OpenCode and re-check.`,
+          zh: `尚未观察到 ecotokens 今日拦截数增量（基线 ${auto.baseline.interceptions} → 当前 ${c.interceptions}）。请在 OpenCode 中执行一次工具操作；观察期插件会每 30 秒自动复检，也可手动复检。`,
+          en: `No ecotokens today interception increase yet (baseline ${auto.baseline.interceptions} → current ${c.interceptions}). Perform a tool operation in OpenCode; during observation the plugin re-checks automatically every 30 seconds, or you can re-check manually.`,
         },
       };
     if (dSave <= 0)
@@ -603,8 +603,8 @@ export async function autoCheck(
         pending: true,
         checkedAt: now,
         note: {
-          zh: `统计增长期间检测到其他可能使用 ecotokens 的智能体活动（${others.join(", ")}），且输出不提供按 OpenCode 归因的计数；请只运行 OpenCode 后复检。`,
-          en: `Other agents that may use ecotokens were active during the increase (${others.join(", ")}), and the output has no OpenCode-specific count; run only OpenCode and re-check.`,
+          zh: `统计增长期间检测到其他可能使用 ecotokens 的智能体活动（${others.join(", ")}），且输出不提供按 OpenCode 归因的计数；请只运行 OpenCode，观察期插件会继续每 30 秒自动复检，也可手动复检。`,
+          en: `Other agents that may use ecotokens were active during the increase (${others.join(", ")}), and the output has no OpenCode-specific count; run only OpenCode, and the plugin will keep re-checking automatically every 30 seconds during observation or you can re-check manually.`,
         },
       };
     }
@@ -644,8 +644,8 @@ export async function autoCheck(
       pending: true,
       checkedAt: now,
       note: {
-        zh: `尚未观察到 RTK 命令数增量（基线 ${auto.baseline.commands} → 当前 ${c.commands}）。在 ${name} 中执行一次工具调用后再次复检。`,
-        en: `No RTK command-count increase yet (baseline ${auto.baseline.commands} → current ${c.commands}). Make a tool call in ${name} and re-check.`,
+        zh: `尚未观察到 RTK 命令数增量（基线 ${auto.baseline.commands} → 当前 ${c.commands}）。请在 ${name} 中执行一次工具调用；观察期插件会每 30 秒自动复检，也可手动复检。`,
+        en: `No RTK command-count increase yet (baseline ${auto.baseline.commands} → current ${c.commands}). Make a tool call in ${name}; during observation the plugin re-checks automatically every 30 seconds, or you can re-check manually.`,
       },
     };
   if (dTok <= 0)
@@ -677,8 +677,8 @@ export async function autoCheck(
       pending: true,
       checkedAt: now,
       note: {
-        zh: `统计增长期间同时检测到其他使用 RTK 的智能体活动（${others.join(", ")}），无法把增量归因到 ${name}；请只运行 ${name} 后复检。`,
-        en: `Other RTK-using agents were active during the increase (${others.join(", ")}); the increase cannot be attributed to ${name}. Run only ${name} and re-check.`,
+        zh: `统计增长期间同时检测到其他使用 RTK 的智能体活动（${others.join(", ")}），无法把增量归因到 ${name}；请只运行 ${name}，观察期插件会继续每 30 秒自动复检，也可手动复检。`,
+        en: `Other RTK-using agents were active during the increase (${others.join(", ")}); the increase cannot be attributed to ${name}. Run only ${name}, and the plugin will keep re-checking automatically every 30 seconds during observation or you can re-check manually.`,
       },
     };
   const delta = `+${dCmd} cmd · +${dTok} tokens`;

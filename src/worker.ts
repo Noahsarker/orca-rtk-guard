@@ -37,6 +37,7 @@ import {
 } from "./verify";
 
 const VERSION = "1.0.0";
+const AUTO_POLL_MS = 30000;
 const PREFS_KEY = "prefs-v1";
 const BACKUPS_KEY = "backups-v1";
 const VERIFY_KEY = "verifications-v1";
@@ -165,7 +166,11 @@ function fallbackSnapshot(): Snapshot {
 
 export default function activate(orca: OrcaWorkerApi) {
   let closed = false;
+  let lifecycle = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let autoTimer: ReturnType<typeof setTimeout> | undefined;
+  let autoEpoch = 0;
+  let autoBusy = false;
   let pendingPlan: PendingPlan | undefined;
   let prefs: Prefs = { lang: "auto", rtkRange: "all", ecoRange: "all" };
   let backups: Record<string, BackupRecord> = {};
@@ -183,11 +188,70 @@ export default function activate(orca: OrcaWorkerApi) {
         orca.storage.get(BACKUPS_KEY),
         orca.storage.get(VERIFY_KEY),
       ]);
+      if (closed) return;
       prefs = loadPrefs(p);
       backups = loadBackups(b);
       stored = normalizeStored(v);
     } catch {}
   })();
+
+  type AutoTarget = { id: AgentId; round: StoredVerification["auto"] };
+
+  function pendingAutoTargets(): AutoTarget[] {
+    return AGENT_IDS.flatMap((id) => {
+      const auto = stored[id]?.auto;
+      return auto && auto.pending ? [{ id, round: auto }] : [];
+    });
+  }
+
+  function stopAutoTimer() {
+    autoEpoch++;
+    if (autoTimer !== undefined) {
+      clearTimeout(autoTimer);
+      autoTimer = undefined;
+    }
+  }
+
+  function syncAutoTimer() {
+    if (closed) return;
+    if (pendingAutoTargets().length === 0) {
+      stopAutoTimer();
+      return;
+    }
+    if (autoTimer !== undefined) return;
+    const epoch = ++autoEpoch;
+    autoTimer = setTimeout(() => {
+      if (closed || epoch !== autoEpoch) return;
+      autoTimer = undefined;
+      if (pendingAutoTargets().length === 0) return;
+      syncAutoTimer();
+      if (closed || autoBusy) return;
+      const targets = pendingAutoTargets();
+      if (!targets.length) return;
+      autoBusy = true;
+      const generation = lifecycle;
+      const settle = () => {
+        autoBusy = false;
+        if (!closed && generation === lifecycle) syncAutoTimer();
+      };
+      void enqueue({ op: "scan" }, { fresh: true, autoPoll: { generation, targets } }).then(
+        () => settle(),
+        (e: any) => {
+          if (!closed && generation === lifecycle) {
+            try {
+              orca.log("tokenpilot: auto-poll error: " + String(e?.message ?? e).slice(0, 300));
+            } catch {}
+          }
+          settle();
+        },
+      );
+    }, AUTO_POLL_MS);
+  }
+
+  void ready.then(
+    () => syncAutoTimer(),
+    () => syncAutoTimer(),
+  );
 
   async function savePrefs() {
     try {
@@ -242,9 +306,16 @@ export default function activate(orca: OrcaWorkerApi) {
 
   async function execute(
     req: Action,
-    opts: { fresh?: boolean; quiet?: boolean } = {},
+    opts: {
+      fresh?: boolean;
+      quiet?: boolean;
+      autoPoll?: { generation: number; targets: AutoTarget[] };
+    } = {},
   ): Promise<Reply> {
     await ready;
+    const autoPoll = opts.autoPoll;
+    const autoActive = () => !closed && !!autoPoll && autoPoll.generation === lifecycle;
+    if (autoPoll && !autoActive()) return { data: fallbackSnapshot() as Snapshot };
     const fresh = opts.fresh ?? true;
     const env = resolveEnv();
     let detection: Detection | null = null;
@@ -252,6 +323,14 @@ export default function activate(orca: OrcaWorkerApi) {
     let errorDetail: L | undefined;
     let preview: PlanPreview | undefined;
     let message: L | undefined;
+    let autoCandidates: AutoTarget[] = [];
+    const autoResults: { id: AgentId; round: StoredVerification["auto"]; next: StoredVerification["auto"] }[] = [];
+    if (autoPoll) {
+      autoCandidates = autoPoll.targets.filter(
+        (t) => stored[t.id]?.auto === t.round && t.round.pending,
+      );
+      if (!autoCandidates.length) return { data: fallbackSnapshot() as Snapshot };
+    }
 
     try {
       detection = await detectAll(env, backups, { fresh });
@@ -264,8 +343,29 @@ export default function activate(orca: OrcaWorkerApi) {
       return { data: JSON.parse(JSON.stringify(snap)) as Snapshot, error: "worker" };
     }
 
+    if (autoPoll && !autoActive()) return { data: fallbackSnapshot() as Snapshot };
+
     try {
-      switch (req.op) {
+      if (autoPoll) {
+        for (const cand of autoCandidates) {
+          if (!autoActive()) return { data: fallbackSnapshot() as Snapshot };
+          if (stored[cand.id]?.auto !== cand.round || !cand.round.pending) continue;
+          try {
+            const next = await autoCheck(detection, cand.id, cand.round, listAgents);
+            if (!autoActive()) return { data: fallbackSnapshot() as Snapshot };
+            if (stored[cand.id]?.auto === cand.round) {
+              autoResults.push({ id: cand.id, round: cand.round, next });
+            }
+          } catch (e: any) {
+            if (!closed) {
+              try {
+                orca.log("tokenpilot: auto-check error: " + String(e?.message ?? e).slice(0, 300));
+              } catch {}
+            }
+          }
+        }
+      } else {
+        switch (req.op) {
         case "open":
         case "scan":
           break;
@@ -351,10 +451,12 @@ export default function activate(orca: OrcaWorkerApi) {
           const kinds = ["self", "explicit", "start", "check", "cancel"];
           if (!kinds.includes(req.kind)) throw new PlanError("unsupported");
           message = await handleVerify(req.id, req.kind, detection);
+          syncAutoTimer();
           break;
         }
         default:
           throw new PlanError("unsupported");
+        }
       }
     } catch (e: any) {
       if (e instanceof PlanError) {
@@ -378,6 +480,14 @@ export default function activate(orca: OrcaWorkerApi) {
       rtkStats(det.tools.rtk, prefs.rtkRange),
       ecoStats(det.tools.ecotokens, prefs.ecoRange),
     ]);
+    if (autoPoll) {
+      if (!autoActive()) return { data: fallbackSnapshot() as Snapshot };
+      for (const r of autoResults) {
+        if (stored[r.id]?.auto !== r.round || !r.round.pending) continue;
+        stored[r.id].auto = r.next;
+      }
+      syncAutoTimer();
+    }
     const views = buildViews(det, stored);
     const agents: AgentReport[] = det.agents.map((a) => {
       const v = views[a.id];
@@ -411,7 +521,14 @@ export default function activate(orca: OrcaWorkerApi) {
   }
 
   let tail: Promise<void> = Promise.resolve();
-  function enqueue(req: Action, opts?: { fresh?: boolean; quiet?: boolean }): Promise<Reply> {
+  function enqueue(
+    req: Action,
+    opts?: {
+      fresh?: boolean;
+      quiet?: boolean;
+      autoPoll?: { generation: number; targets: AutoTarget[] };
+    },
+  ): Promise<Reply> {
     const task = tail.then(() => execute(req, opts));
     tail = task.then(
       () => {},
@@ -437,6 +554,8 @@ export default function activate(orca: OrcaWorkerApi) {
 
   cleanup = () => {
     closed = true;
+    lifecycle++;
+    stopAutoTimer();
     if (timer) clearTimeout(timer);
     pendingPlan = undefined;
     for (const d of disposers) {
