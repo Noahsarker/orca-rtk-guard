@@ -461,13 +461,18 @@ function overview(d: Snapshot) {
         </Text>
       </Callout>
 
-      {d.agents.map((agent) => agentCard(agent))}
+      {d.agents.map((agent) => agentCard(agent, d.verification[agent.id]?.auto))}
     </Stack>
   );
 }
 
-function agentCard(a: AgentReport) {
+function agentCard(a: AgentReport, auto?: AutoView) {
   const expanded = !!read(expandedAgentsAtom)[a.id];
+  const phase = auto?.phase ?? "idle";
+  const busyNow = read(busyAtom);
+  const hasPreview = !!read(previewAtom);
+  const locked = busyNow || hasPreview;
+  const ready = a.state === "configured" || a.state === "verified";
   return (
     <Card key={"agent-" + a.id}>
       <Stack gap="sm">
@@ -496,7 +501,41 @@ function agentCard(a: AgentReport) {
                 {segmentRow(seg, false, a.state === "verified")}
               </Stack>
             ))}
-            <Row justify="end">
+            <Row justify="end" align="center" wrap gap="sm">
+              {phase === "pending" ? (
+                <>
+                  <Text size="sm" muted>
+                    {t("观察中…", "Watching…")}
+                  </Text>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon="close"
+                    disabled={locked}
+                    onPress={() => send({ op: "verify", id: a.id, kind: "cancel" })}
+                  >
+                    {t("取消", "Cancel")}
+                  </Button>
+                </>
+              ) : phase === "verified" ? null : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  icon="play"
+                  tooltip={
+                    phase === "inconclusive" && auto?.pending
+                      ? t(
+                          "点击将重新开始观察并重设基线；当前观察会结束。",
+                          "Starting again restarts watching and resets the baseline; the current observation ends.",
+                        )
+                      : undefined
+                  }
+                  disabled={locked || !ready}
+                  onPress={() => send({ op: "verify", id: a.id, kind: "start" })}
+                >
+                  {t("开始观察", "Start watching")}
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="outline"
