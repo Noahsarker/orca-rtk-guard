@@ -1,0 +1,28 @@
+{
+  "manifestVersion": 2,
+  "id": "tokenpilot",
+  "name": "TokenPilot",
+  "description": "Claude Code · Codex · OpenCode v2 的压缩链路诊断、原生节省统计与安全修复。Read-only chain diagnostics, native savings stats and confirmed repairs.",
+  "version": "1.0.0",
+  "engines": { "orca": ">=1.4.247" },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "worker.mjs",
+  "contributes": {
+    "panels": [
+      {
+        "id": "tokenpilot",
+        "title": "TokenPilot",
+        "icon": "gauge",
+        "entry": "panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "events": [{ "on": "agent.status.changed" }, { "on": "workspace.changed" }]
+  },
+  "capabilities": [
+    { "kind": "storage:own" },
+    { "kind": "agent:read" },
+    { "kind": "workspace:read" }
+  ]
+}
