@@ -137,6 +137,7 @@ export type Action =
   | { op: "open" }
   | { op: "scan" }
   | { op: "stats"; rtkRange?: string; ecoRange?: string }
+  | { op: "resetStats"; id: "rtk" | "ecotokens" | "all" }
   | { op: "prefs"; lang?: LangPref }
   | { op: "plan"; repair: RepairSpec }
   | { op: "apply"; token: string }

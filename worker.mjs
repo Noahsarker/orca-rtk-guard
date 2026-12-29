@@ -4836,6 +4836,36 @@ async function detectAll(env, backups, opts = {}) {
 }
 
 // src/stats.ts
+async function resetStats(env, id) {
+  if (id === "all") {
+    const results = await Promise.all([resetStats(env, "rtk"), resetStats(env, "ecotokens")]);
+    return {
+      ok: results.every((r) => r.ok),
+      message: {
+        zh: results.map((r) => r.message.zh).join(" "),
+        en: results.map((r) => r.message.en).join(" ")
+      }
+    };
+  }
+  if (id !== "rtk" && id !== "ecotokens")
+    return { ok: false, message: { zh: "\u672A\u77E5\u7EDF\u8BA1\u540E\u7AEF\u3002", en: "Unknown stats backend." } };
+  const bin = findExecutable(env, id);
+  if (!bin) return {
+    ok: false,
+    message: { zh: `\u672A\u627E\u5230 ${id} \u53EF\u6267\u884C\u6587\u4EF6\u3002`, en: `${id} executable not found.` }
+  };
+  const args = id === "rtk" ? ["gain", "--reset", "--yes"] : ["clear", "--all", "--yes"];
+  const result = await exec(bin, args);
+  if (result.ok) return {
+    ok: true,
+    message: { zh: `${id} \u7EDF\u8BA1\u5DF2\u6E05\u7A7A\u3002`, en: `Cleared ${id} stats.` }
+  };
+  const reason = firstLine(result.stderr.trim() || result.stdout.trim()) || (result.code !== null ? `exit ${result.code}` : result.signal || result.error);
+  return {
+    ok: false,
+    message: { zh: `\u6E05\u7A7A ${id} \u7EDF\u8BA1\u5931\u8D25\uFF1A${reason}`, en: `Failed to clear ${id} stats: ${reason}` }
+  };
+}
 var num = (v) => typeof v === "number" && Number.isFinite(v);
 var nonNeg = (v) => num(v) && v >= 0;
 var fmtInt = (n) => new Intl.NumberFormat("en-US").format(Math.round(n));
@@ -5350,8 +5380,8 @@ function blankAuto(note) {
     startedAt: 0,
     checkedAt: 0,
     note: note ?? {
-      zh: "\u5C1A\u672A\u5F00\u59CB\u81EA\u52A8\u6539\u5199\u9A8C\u8BC1\u3002",
-      en: "Auto-rewrite verification has not started."
+      zh: "\u771F\u5B9E\u6539\u5199\u9A8C\u8BC1\u4E3A\u53EF\u9009\u9879\uFF0C\u4EC5\u5728\u4F60\u70B9\u51FB\u201C\u5F00\u59CB\u89C2\u5BDF\u201D\u540E\u8FD0\u884C\uFF1B\u89C2\u5BDF\u671F\u63D2\u4EF6\u8FD0\u884C\u671F\u95F4\u6BCF 30 \u79D2\u81EA\u52A8\u590D\u68C0\uFF0C\u4E5F\u53EF\u968F\u65F6\u624B\u52A8\u590D\u68C0\u6216\u53D6\u6D88\u3002",
+      en: "Real-rewrite verification is optional and runs only after you press Start watching; while the plugin runs it re-checks every 30 seconds during observation, and you can re-check manually or cancel at any time."
     }
   };
 }
@@ -5437,8 +5467,8 @@ function buildViews(detection, stored) {
           startedAt: a.startedAt,
           checkedAt: a.checkedAt,
           note: {
-            zh: "\u9A8C\u8BC1\u540E\u914D\u7F6E\u6216\u7248\u672C\u5DF2\u53D8\u5316\uFF0C\u6216\u94FE\u8DEF\u4E0D\u518D\u5B8C\u6574\u767B\u8BB0\uFF0C\u7ED3\u679C\u5DF2\u5931\u6548\uFF1B\u8BF7\u91CD\u65B0\u5F00\u59CB\u81EA\u52A8\u6539\u5199\u9A8C\u8BC1\u3002",
-            en: "Config/versions changed after verification, or the chain is no longer fully configured; the result is invalid. Start auto-rewrite verification again."
+            zh: "\u9A8C\u8BC1\u540E\u914D\u7F6E\u6216\u7248\u672C\u5DF2\u53D8\u5316\uFF0C\u6216\u94FE\u8DEF\u4E0D\u518D\u5B8C\u6574\u767B\u8BB0\uFF0C\u5DF2\u9A8C\u8BC1\u7ED3\u679C\u5DF2\u5931\u6548\uFF1B\u5982\u4ECD\u9700\u9A8C\u8BC1\uFF0C\u53EF\u91CD\u65B0\u8FD0\u884C\u771F\u5B9E\u6539\u5199\u9A8C\u8BC1\u3002",
+            en: "Config/versions changed after verification, or the chain is no longer fully configured; the verified result is invalid. Run real-rewrite verification again if needed."
           }
         };
       } else {
@@ -5584,8 +5614,8 @@ async function explicitCheck(d, agent) {
     return {
       state: "unsupported",
       detail: {
-        zh: "\u4E0D\u9002\u7528\uFF1AOpenCode \u4F7F\u7528 ecotokens\uFF0C\u4E0D\u7ECF\u8FC7 RTK Hook\uFF1B\u8BF7\u4F7F\u7528\u81EA\u52A8\u6539\u5199\u9A8C\u8BC1\u3002",
-        en: "Not applicable: OpenCode uses ecotokens, not RTK Hook; use auto-rewrite verification."
+        zh: "\u4E0D\u9002\u7528\uFF1AOpenCode \u4F7F\u7528 ecotokens\uFF0C\u4E0D\u7ECF\u8FC7 RTK Hook\uFF1B\u5982\u9700\u7AEF\u5230\u7AEF\u9A8C\u8BC1\uFF0C\u53EF\u8FD0\u884C\u201C\u9A8C\u8BC1\u771F\u5B9E\u6539\u5199\uFF08\u53EF\u9009\uFF09\u201D\u3002",
+        en: "Not applicable: OpenCode uses ecotokens, not RTK Hook; for end-to-end verification, use Verify real rewriting (optional)."
       },
       at: now
     };
@@ -5665,8 +5695,8 @@ async function autoStart(d, agent, list) {
       checkedAt: now,
       fp,
       note: {
-        zh: "\u8BE5\u667A\u80FD\u4F53\u7684\u94FE\u8DEF\u5C1A\u672A\u5168\u90E8\u5C31\u7EEA\uFF0C\u672A\u5F00\u59CB\u89C2\u5BDF\uFF1B\u8BF7\u5148\u4FEE\u590D\u7F3A\u5931\u3001\u8FC7\u65E7\u3001\u672A\u77E5\u6216\u68C0\u6D4B\u5931\u8D25\u7684\u6BB5\u5E76\u91CD\u65B0\u68C0\u67E5\u3002",
-        en: "This agent's chain is not fully ready; observation was not started. Fix missing, outdated, unknown or failed segments, refresh, then try again."
+        zh: "\u8BE5\u667A\u80FD\u4F53\u7684\u94FE\u8DEF\u672A\u5168\u90E8\u5C31\u7EEA\uFF0C\u65E0\u6CD5\u5F00\u542F\u771F\u5B9E\u6539\u5199\u9A8C\u8BC1\uFF1B\u8BF7\u5148\u4FEE\u590D\u7F3A\u5931\u3001\u8FC7\u65E7\u3001\u672A\u77E5\u6216\u68C0\u6D4B\u5931\u8D25\u7684\u6BB5\u5E76\u91CD\u65B0\u68C0\u67E5\u3002",
+        en: "This agent's chain is not fully ready, so real-rewrite verification cannot start. Fix missing, outdated, unknown or failed segments, refresh, then try again."
       }
     };
   const baseline = {};
@@ -5713,17 +5743,17 @@ async function autoStart(d, agent, list) {
       checkedAt: now,
       fp,
       note: {
-        zh: `\u65E0\u6CD5\u8BFB\u53D6 Orca \u667A\u80FD\u4F53\u4F1A\u8BDD\uFF08agents.list\uFF1A${sess.code}\uFF09\uFF0C\u672A\u5F00\u59CB\u89C2\u5BDF\u3002\u8BF7\u5148\u8BA9 Orca \u805A\u7126\u4E00\u4E2A\u5DE5\u4F5C\u533A\u540E\u91CD\u8BD5\u3002`,
-        en: `Could not read Orca agent sessions (agents.list: ${sess.code}); observation was not started. Focus a workspace in Orca and retry.`
+        zh: `\u65E0\u6CD5\u8BFB\u53D6 Orca \u667A\u80FD\u4F53\u4F1A\u8BDD\uFF08agents.list\uFF1A${sess.code}\uFF09\uFF0C\u65E0\u6CD5\u5F00\u542F\u771F\u5B9E\u6539\u5199\u9A8C\u8BC1\u3002\u8BF7\u5148\u8BA9 Orca \u805A\u7126\u4E00\u4E2A\u5DE5\u4F5C\u533A\u540E\u91CD\u8BD5\u3002`,
+        en: `Could not read Orca agent sessions (agents.list: ${sess.code}); real-rewrite verification cannot start. Focus a workspace in Orca and retry.`
       }
     };
   const baselineSessions = sessionMap(sess.obs);
   const guidance = agent === "opencode" ? {
-    zh: "\u5DF2\u8BB0\u5F55 ecotokens \u4ECA\u65E5\u7EDF\u8BA1\u57FA\u7EBF\u3002\u8BF7\u53EA\u8FD0\u884C OpenCode v2 \u5E76\u6267\u884C\u4E00\u6B21\u4F1A\u4EA7\u751F\u5DE5\u5177\u8F93\u51FA\u7684\u64CD\u4F5C\uFF0C\u4FDD\u6301\u76EE\u6807\u5DE5\u4F5C\u533A\u4E3A\u7126\u70B9\uFF0C\u7136\u540E\u70B9\u51FB\u201C\u590D\u68C0\u201D\uFF1B\u671F\u95F4\u4E0D\u8981\u540C\u65F6\u8FD0\u884C\u5176\u4ED6\u53EF\u80FD\u4F7F\u7528 ecotokens \u7684\u667A\u80FD\u4F53\u3002",
-    en: "Recorded the ecotokens today baseline. Run only OpenCode v2 for one operation that produces tool output, keep its workspace focused, then press Re-check; do not run other agents that may use ecotokens in the meantime."
+    zh: "\u5DF2\u8BB0\u5F55 ecotokens \u4ECA\u65E5\u7EDF\u8BA1\u57FA\u7EBF\u3002\u8BF7\u53EA\u8FD0\u884C OpenCode v2 \u5E76\u6B63\u5E38\u4F7F\u7528\u5DE5\u5177\uFF08\u5982\u6267\u884C\u4E00\u6B21\u4F1A\u4EA7\u751F\u5DE5\u5177\u8F93\u51FA\u7684\u64CD\u4F5C\uFF09\uFF0C\u4FDD\u6301\u76EE\u6807\u5DE5\u4F5C\u533A\u4E3A\u7126\u70B9\uFF1B\u63D2\u4EF6\u8FD0\u884C\u671F\u95F4\u6BCF 30 \u79D2\u81EA\u52A8\u590D\u68C0\uFF0C\u6EE1\u8DB3\u6761\u4EF6\u81EA\u52A8\u5B8C\u6210\uFF0C\u4E5F\u53EF\u70B9\u51FB\u201C\u590D\u68C0\u201D\u624B\u52A8\u89E6\u53D1\u6216\u53D6\u6D88\u89C2\u5BDF\u3002\u671F\u95F4\u4E0D\u8981\u540C\u65F6\u8FD0\u884C\u5176\u4ED6\u53EF\u80FD\u4F7F\u7528 ecotokens \u7684\u667A\u80FD\u4F53\u3002",
+    en: "Recorded the ecotokens today baseline. Run only OpenCode v2 and use tools normally (for example one operation that produces tool output), keeping its workspace focused; while the plugin runs it re-checks every 30 seconds during observation and completes automatically when conditions are met, or press Re-check manually or cancel. Do not run other agents that may use ecotokens in the meantime."
   } : {
-    zh: `\u5DF2\u8BB0\u5F55 RTK \u539F\u751F\u7EDF\u8BA1\u57FA\u7EBF\u3002\u8BF7\u53EA\u8FD0\u884C ${NAMES[agent]} \u5E76\u6267\u884C\u4E00\u6B21\u4F1A\u4EA7\u751F\u5DE5\u5177\u8C03\u7528\u7684\u64CD\u4F5C\uFF0C\u4FDD\u6301\u76EE\u6807\u5DE5\u4F5C\u533A\u4E3A\u7126\u70B9\uFF0C\u7136\u540E\u70B9\u51FB\u201C\u590D\u68C0\u201D\uFF1B\u671F\u95F4\u4E0D\u8981\u540C\u65F6\u8FD0\u884C\u5176\u4ED6\u4F7F\u7528 RTK \u7684\u667A\u80FD\u4F53\u3002`,
-    en: `Recorded the RTK native stats baseline. Run only ${NAMES[agent]} for one operation that makes a tool call, keep its workspace focused, then press Re-check; do not run other agents that use RTK in the meantime.`
+    zh: `\u5DF2\u8BB0\u5F55 RTK \u539F\u751F\u7EDF\u8BA1\u57FA\u7EBF\u3002\u8BF7\u53EA\u8FD0\u884C ${NAMES[agent]} \u5E76\u6B63\u5E38\u4F7F\u7528\u5DE5\u5177\uFF08\u5982\u6267\u884C\u4E00\u6B21\u4F1A\u4EA7\u751F\u5DE5\u5177\u8C03\u7528\u7684\u64CD\u4F5C\uFF09\uFF0C\u4FDD\u6301\u76EE\u6807\u5DE5\u4F5C\u533A\u4E3A\u7126\u70B9\uFF1B\u63D2\u4EF6\u8FD0\u884C\u671F\u95F4\u6BCF 30 \u79D2\u81EA\u52A8\u590D\u68C0\uFF0C\u6EE1\u8DB3\u6761\u4EF6\u81EA\u52A8\u5B8C\u6210\uFF0C\u4E5F\u53EF\u70B9\u51FB\u201C\u590D\u68C0\u201D\u624B\u52A8\u89E6\u53D1\u6216\u53D6\u6D88\u89C2\u5BDF\u3002\u671F\u95F4\u4E0D\u8981\u540C\u65F6\u8FD0\u884C\u5176\u4ED6\u4F7F\u7528 RTK \u7684\u667A\u80FD\u4F53\u3002`,
+    en: `Recorded the RTK native stats baseline. Run only ${NAMES[agent]} and use tools normally (for example one operation that makes a tool call), keeping its workspace focused; while the plugin runs it re-checks every 30 seconds during observation and completes automatically when conditions are met, or press Re-check manually or cancel. Do not run other agents that use RTK in the meantime.`
   };
   return {
     phase: "pending",
@@ -5758,8 +5788,8 @@ async function autoCheck(d, agent, auto, list) {
       pending: true,
       checkedAt: now,
       note: {
-        zh: "\u8BE5\u667A\u80FD\u4F53\u7684\u94FE\u8DEF\u5F53\u524D\u672A\u5168\u90E8\u5C31\u7EEA\uFF0C\u672C\u6B21\u590D\u68C0\u4E0D\u80FD\u6807\u8BB0\u4E3A\u5DF2\u9A8C\u8BC1\uFF1B\u8BF7\u5148\u4FEE\u590D\u672A\u5C31\u7EEA\u7684\u6BB5\u5E76\u91CD\u65B0\u68C0\u67E5\uFF0C\u518D\u7EE7\u7EED\u590D\u68C0\u3002",
-        en: "This agent's chain is not fully ready, so this check cannot verify it. Fix the not-ready segments, refresh, and re-check again."
+        zh: "\u8BE5\u667A\u80FD\u4F53\u7684\u94FE\u8DEF\u5F53\u524D\u672A\u5168\u90E8\u5C31\u7EEA\uFF0C\u672C\u6B21\u590D\u68C0\u65E0\u6CD5\u9A8C\u8BC1\u771F\u5B9E\u6539\u5199\uFF1B\u8BF7\u5148\u4FEE\u590D\u672A\u5C31\u7EEA\u7684\u6BB5\u5E76\u91CD\u65B0\u68C0\u67E5\uFF0C\u4FEE\u590D\u540E\u89C2\u5BDF\u671F\u63D2\u4EF6\u4F1A\u7EE7\u7EED\u6BCF 30 \u79D2\u81EA\u52A8\u590D\u68C0\uFF0C\u4E5F\u53EF\u624B\u52A8\u590D\u68C0\u3002\u6B64\u63D0\u793A\u4EC5\u9488\u5BF9\u672C\u6B21\u53EF\u9009\u9A8C\u8BC1\u3002",
+        en: "This agent's chain is not fully ready, so this check cannot verify real rewriting. Fix the not-ready segments and refresh; during observation the plugin will keep re-checking automatically every 30 seconds, or you can re-check manually. This notice concerns only this optional verification."
       }
     };
   const sess = await readSessions(list);
@@ -5770,8 +5800,8 @@ async function autoCheck(d, agent, auto, list) {
       pending: true,
       checkedAt: now,
       note: {
-        zh: `\u65E0\u6CD5\u8BFB\u53D6 Orca \u667A\u80FD\u4F53\u4F1A\u8BDD\uFF08agents.list\uFF1A${sess.code}\uFF09\uFF0C\u4E0D\u80FD\u5173\u8054\u771F\u5B9E\u64CD\u4F5C\uFF0C\u672A\u6807\u8BB0\u5DF2\u9A8C\u8BC1\u3002`,
-        en: `Could not read Orca agent sessions (agents.list: ${sess.code}); cannot correlate a real operation, so not verified.`
+        zh: `\u65E0\u6CD5\u8BFB\u53D6 Orca \u667A\u80FD\u4F53\u4F1A\u8BDD\uFF08agents.list\uFF1A${sess.code}\uFF09\uFF0C\u672C\u6B21\u9A8C\u8BC1\u8BC1\u636E\u4E0D\u8DB3\uFF0C\u6682\u4E0D\u80FD\u786E\u8BA4\uFF1B\u8FD9\u4E0D\u5F71\u54CD\u4E0A\u65B9\u914D\u7F6E\u72B6\u6001\u3002`,
+        en: `Could not read Orca agent sessions (agents.list: ${sess.code}); this check has insufficient evidence and cannot confirm; the configured status above is unaffected.`
       }
     };
   const base = auto.baselineSessions ?? {};
@@ -5800,8 +5830,8 @@ async function autoCheck(d, agent, auto, list) {
         pending: true,
         checkedAt: now,
         note: {
-          zh: `\u5C1A\u672A\u89C2\u5BDF\u5230 ecotokens \u4ECA\u65E5\u62E6\u622A\u6570\u589E\u91CF\uFF08\u57FA\u7EBF ${auto.baseline.interceptions} \u2192 \u5F53\u524D ${c2.interceptions}\uFF09\u3002\u5728 OpenCode \u4E2D\u6267\u884C\u4E00\u6B21\u5DE5\u5177\u64CD\u4F5C\u540E\u518D\u6B21\u590D\u68C0\u3002`,
-          en: `No ecotokens today interception increase yet (baseline ${auto.baseline.interceptions} \u2192 current ${c2.interceptions}). Perform a tool operation in OpenCode and re-check.`
+          zh: `\u5C1A\u672A\u89C2\u5BDF\u5230 ecotokens \u4ECA\u65E5\u62E6\u622A\u6570\u589E\u91CF\uFF08\u57FA\u7EBF ${auto.baseline.interceptions} \u2192 \u5F53\u524D ${c2.interceptions}\uFF09\u3002\u8BF7\u5728 OpenCode \u4E2D\u6267\u884C\u4E00\u6B21\u5DE5\u5177\u64CD\u4F5C\uFF1B\u89C2\u5BDF\u671F\u63D2\u4EF6\u4F1A\u6BCF 30 \u79D2\u81EA\u52A8\u590D\u68C0\uFF0C\u4E5F\u53EF\u624B\u52A8\u590D\u68C0\u3002`,
+          en: `No ecotokens today interception increase yet (baseline ${auto.baseline.interceptions} \u2192 current ${c2.interceptions}). Perform a tool operation in OpenCode; during observation the plugin re-checks automatically every 30 seconds, or you can re-check manually.`
         }
       };
     if (dSave <= 0)
@@ -5811,8 +5841,8 @@ async function autoCheck(d, agent, auto, list) {
         pending: true,
         checkedAt: now,
         note: {
-          zh: `ecotokens \u62E6\u622A\u6570 +${dInt}\uFF0C\u4F46\u538B\u7F29 tokens \u6536\u76CA\u672A\u589E\u52A0\uFF08before\u2212after \u5DEE\u503C\u589E\u91CF ${dSave}\uFF09\uFF1B\u672A\u89C2\u5BDF\u5230\u538B\u7F29\u6536\u76CA\uFF0C\u672A\u6807\u8BB0\u5DF2\u9A8C\u8BC1\u3002`,
-          en: `ecotokens interceptions +${dInt}, but compressed token savings did not grow (before\u2212after delta ${dSave}); no compression gain observed, not verified.`
+          zh: `ecotokens \u62E6\u622A\u6570 +${dInt}\uFF0C\u4F46\u538B\u7F29 tokens \u6536\u76CA\u672A\u589E\u52A0\uFF08before\u2212after \u5DEE\u503C\u589E\u91CF ${dSave}\uFF09\uFF1B\u672C\u6B21\u9A8C\u8BC1\u8BC1\u636E\u4E0D\u8DB3\uFF0C\u4E0D\u5F71\u54CD\u4E0A\u65B9\u914D\u7F6E\u72B6\u6001\u3002`,
+          en: `ecotokens interceptions +${dInt}, but compressed token savings did not grow (before\u2212after delta ${dSave}); this check has insufficient evidence and does not affect the configured status above.`
         }
       };
     if (!targetActive)
@@ -5846,8 +5876,8 @@ async function autoCheck(d, agent, auto, list) {
         pending: true,
         checkedAt: now,
         note: {
-          zh: `\u7EDF\u8BA1\u589E\u957F\u671F\u95F4\u68C0\u6D4B\u5230\u5176\u4ED6\u53EF\u80FD\u4F7F\u7528 ecotokens \u7684\u667A\u80FD\u4F53\u6D3B\u52A8\uFF08${others.join(", ")}\uFF09\uFF0C\u4E14\u8F93\u51FA\u4E0D\u63D0\u4F9B\u6309 OpenCode \u5F52\u56E0\u7684\u8BA1\u6570\uFF1B\u8BF7\u53EA\u8FD0\u884C OpenCode \u540E\u590D\u68C0\u3002`,
-          en: `Other agents that may use ecotokens were active during the increase (${others.join(", ")}), and the output has no OpenCode-specific count; run only OpenCode and re-check.`
+          zh: `\u7EDF\u8BA1\u589E\u957F\u671F\u95F4\u68C0\u6D4B\u5230\u5176\u4ED6\u53EF\u80FD\u4F7F\u7528 ecotokens \u7684\u667A\u80FD\u4F53\u6D3B\u52A8\uFF08${others.join(", ")}\uFF09\uFF0C\u4E14\u8F93\u51FA\u4E0D\u63D0\u4F9B\u6309 OpenCode \u5F52\u56E0\u7684\u8BA1\u6570\uFF1B\u8BF7\u53EA\u8FD0\u884C OpenCode\uFF0C\u89C2\u5BDF\u671F\u63D2\u4EF6\u4F1A\u7EE7\u7EED\u6BCF 30 \u79D2\u81EA\u52A8\u590D\u68C0\uFF0C\u4E5F\u53EF\u624B\u52A8\u590D\u68C0\u3002`,
+          en: `Other agents that may use ecotokens were active during the increase (${others.join(", ")}), and the output has no OpenCode-specific count; run only OpenCode, and the plugin will keep re-checking automatically every 30 seconds during observation or you can re-check manually.`
         }
       };
     }
@@ -5886,8 +5916,8 @@ async function autoCheck(d, agent, auto, list) {
       pending: true,
       checkedAt: now,
       note: {
-        zh: `\u5C1A\u672A\u89C2\u5BDF\u5230 RTK \u547D\u4EE4\u6570\u589E\u91CF\uFF08\u57FA\u7EBF ${auto.baseline.commands} \u2192 \u5F53\u524D ${c.commands}\uFF09\u3002\u5728 ${name} \u4E2D\u6267\u884C\u4E00\u6B21\u5DE5\u5177\u8C03\u7528\u540E\u518D\u6B21\u590D\u68C0\u3002`,
-        en: `No RTK command-count increase yet (baseline ${auto.baseline.commands} \u2192 current ${c.commands}). Make a tool call in ${name} and re-check.`
+        zh: `\u5C1A\u672A\u89C2\u5BDF\u5230 RTK \u547D\u4EE4\u6570\u589E\u91CF\uFF08\u57FA\u7EBF ${auto.baseline.commands} \u2192 \u5F53\u524D ${c.commands}\uFF09\u3002\u8BF7\u5728 ${name} \u4E2D\u6267\u884C\u4E00\u6B21\u5DE5\u5177\u8C03\u7528\uFF1B\u89C2\u5BDF\u671F\u63D2\u4EF6\u4F1A\u6BCF 30 \u79D2\u81EA\u52A8\u590D\u68C0\uFF0C\u4E5F\u53EF\u624B\u52A8\u590D\u68C0\u3002`,
+        en: `No RTK command-count increase yet (baseline ${auto.baseline.commands} \u2192 current ${c.commands}). Make a tool call in ${name}; during observation the plugin re-checks automatically every 30 seconds, or you can re-check manually.`
       }
     };
   if (dTok <= 0)
@@ -5897,8 +5927,8 @@ async function autoCheck(d, agent, auto, list) {
       pending: true,
       checkedAt: now,
       note: {
-        zh: `RTK \u547D\u4EE4\u6570 +${dCmd}\uFF0C\u4F46\u8282\u7701 tokens \u672A\u589E\u52A0\uFF08+${dTok}\uFF09\uFF1B\u672A\u89C2\u5BDF\u5230\u538B\u7F29\u6536\u76CA\uFF0C\u672A\u6807\u8BB0\u5DF2\u9A8C\u8BC1\u3002`,
-        en: `RTK commands +${dCmd}, but saved tokens did not grow (+${dTok}); no compression gain observed, not verified.`
+        zh: `RTK \u547D\u4EE4\u6570 +${dCmd}\uFF0C\u4F46\u8282\u7701 tokens \u672A\u589E\u52A0\uFF08+${dTok}\uFF09\uFF1B\u672C\u6B21\u9A8C\u8BC1\u8BC1\u636E\u4E0D\u8DB3\uFF0C\u4E0D\u5F71\u54CD\u4E0A\u65B9\u914D\u7F6E\u72B6\u6001\u3002`,
+        en: `RTK commands +${dCmd}, but saved tokens did not grow (+${dTok}); this check has insufficient evidence and does not affect the configured status above.`
       }
     };
   if (!targetActive)
@@ -5919,8 +5949,8 @@ async function autoCheck(d, agent, auto, list) {
       pending: true,
       checkedAt: now,
       note: {
-        zh: `\u7EDF\u8BA1\u589E\u957F\u671F\u95F4\u540C\u65F6\u68C0\u6D4B\u5230\u5176\u4ED6\u4F7F\u7528 RTK \u7684\u667A\u80FD\u4F53\u6D3B\u52A8\uFF08${others.join(", ")}\uFF09\uFF0C\u65E0\u6CD5\u628A\u589E\u91CF\u5F52\u56E0\u5230 ${name}\uFF1B\u8BF7\u53EA\u8FD0\u884C ${name} \u540E\u590D\u68C0\u3002`,
-        en: `Other RTK-using agents were active during the increase (${others.join(", ")}); the increase cannot be attributed to ${name}. Run only ${name} and re-check.`
+        zh: `\u7EDF\u8BA1\u589E\u957F\u671F\u95F4\u540C\u65F6\u68C0\u6D4B\u5230\u5176\u4ED6\u4F7F\u7528 RTK \u7684\u667A\u80FD\u4F53\u6D3B\u52A8\uFF08${others.join(", ")}\uFF09\uFF0C\u65E0\u6CD5\u628A\u589E\u91CF\u5F52\u56E0\u5230 ${name}\uFF1B\u8BF7\u53EA\u8FD0\u884C ${name}\uFF0C\u89C2\u5BDF\u671F\u63D2\u4EF6\u4F1A\u7EE7\u7EED\u6BCF 30 \u79D2\u81EA\u52A8\u590D\u68C0\uFF0C\u4E5F\u53EF\u624B\u52A8\u590D\u68C0\u3002`,
+        en: `Other RTK-using agents were active during the increase (${others.join(", ")}); the increase cannot be attributed to ${name}. Run only ${name}, and the plugin will keep re-checking automatically every 30 seconds during observation or you can re-check manually.`
       }
     };
   const delta = `+${dCmd} cmd \xB7 +${dTok} tokens`;
@@ -5939,6 +5969,7 @@ async function autoCheck(d, agent, auto, list) {
 
 // src/worker.ts
 var VERSION = "1.0.0";
+var AUTO_POLL_MS = 3e4;
 var PREFS_KEY = "prefs-v1";
 var BACKUPS_KEY = "backups-v1";
 var VERIFY_KEY = "verifications-v1";
@@ -6046,7 +6077,11 @@ function fallbackSnapshot() {
 }
 function activate(orca) {
   let closed = false;
+  let lifecycle = 0;
   let timer;
+  let autoTimer;
+  let autoEpoch = 0;
+  let autoBusy = false;
   let pendingPlan;
   let prefs = { lang: "auto", rtkRange: "all", ecoRange: "all" };
   let backups = {};
@@ -6063,12 +6098,66 @@ function activate(orca) {
         orca.storage.get(BACKUPS_KEY),
         orca.storage.get(VERIFY_KEY)
       ]);
+      if (closed) return;
       prefs = loadPrefs(p);
       backups = loadBackups(b);
       stored = normalizeStored(v);
     } catch {
     }
   })();
+  function pendingAutoTargets() {
+    return AGENT_IDS.flatMap((id) => {
+      const auto = stored[id]?.auto;
+      return auto && auto.pending ? [{ id, round: auto }] : [];
+    });
+  }
+  function stopAutoTimer() {
+    autoEpoch++;
+    if (autoTimer !== void 0) {
+      clearTimeout(autoTimer);
+      autoTimer = void 0;
+    }
+  }
+  function syncAutoTimer() {
+    if (closed) return;
+    if (pendingAutoTargets().length === 0) {
+      stopAutoTimer();
+      return;
+    }
+    if (autoTimer !== void 0) return;
+    const epoch = ++autoEpoch;
+    autoTimer = setTimeout(() => {
+      if (closed || epoch !== autoEpoch) return;
+      autoTimer = void 0;
+      if (pendingAutoTargets().length === 0) return;
+      syncAutoTimer();
+      if (closed || autoBusy) return;
+      const targets = pendingAutoTargets();
+      if (!targets.length) return;
+      autoBusy = true;
+      const generation = lifecycle;
+      const settle = () => {
+        autoBusy = false;
+        if (!closed && generation === lifecycle) syncAutoTimer();
+      };
+      void enqueue({ op: "scan" }, { fresh: true, autoPoll: { generation, targets } }).then(
+        () => settle(),
+        (e) => {
+          if (!closed && generation === lifecycle) {
+            try {
+              orca.log("tokenpilot: auto-poll error: " + String(e?.message ?? e).slice(0, 300));
+            } catch {
+            }
+          }
+          settle();
+        }
+      );
+    }, AUTO_POLL_MS);
+  }
+  void ready.then(
+    () => syncAutoTimer(),
+    () => syncAutoTimer()
+  );
   async function savePrefs() {
     try {
       await orca.storage.set(PREFS_KEY, prefs);
@@ -6118,6 +6207,9 @@ function activate(orca) {
   }
   async function execute(req, opts = {}) {
     await ready;
+    const autoPoll = opts.autoPoll;
+    const autoActive = () => !closed && !!autoPoll && autoPoll.generation === lifecycle;
+    if (autoPoll && !autoActive()) return { data: fallbackSnapshot() };
     const fresh = opts.fresh ?? true;
     const env = resolveEnv();
     let detection = null;
@@ -6125,6 +6217,14 @@ function activate(orca) {
     let errorDetail;
     let preview;
     let message;
+    let autoCandidates = [];
+    const autoResults = [];
+    if (autoPoll) {
+      autoCandidates = autoPoll.targets.filter(
+        (t) => stored[t.id]?.auto === t.round && t.round.pending
+      );
+      if (!autoCandidates.length) return { data: fallbackSnapshot() };
+    }
     try {
       detection = await detectAll(env, backups, { fresh });
     } catch (e) {
@@ -6136,87 +6236,120 @@ function activate(orca) {
       snap.lang = prefs.lang;
       return { data: JSON.parse(JSON.stringify(snap)), error: "worker" };
     }
+    if (autoPoll && !autoActive()) return { data: fallbackSnapshot() };
     try {
-      switch (req.op) {
-        case "open":
-        case "scan":
-          break;
-        case "prefs": {
-          if (req.lang && ["auto", "zh", "en"].includes(req.lang)) {
-            prefs.lang = req.lang;
-            await savePrefs();
+      if (autoPoll) {
+        for (const cand of autoCandidates) {
+          if (!autoActive()) return { data: fallbackSnapshot() };
+          if (stored[cand.id]?.auto !== cand.round || !cand.round.pending) continue;
+          try {
+            const next = await autoCheck(detection, cand.id, cand.round, listAgents);
+            if (!autoActive()) return { data: fallbackSnapshot() };
+            if (stored[cand.id]?.auto === cand.round) {
+              autoResults.push({ id: cand.id, round: cand.round, next });
+            }
+          } catch (e) {
+            if (!closed) {
+              try {
+                orca.log("tokenpilot: auto-check error: " + String(e?.message ?? e).slice(0, 300));
+              } catch {
+              }
+            }
           }
-          break;
         }
-        case "stats": {
-          let changed = false;
-          if (req.rtkRange && validRtkRange(req.rtkRange) === req.rtkRange && req.rtkRange !== prefs.rtkRange) {
-            prefs.rtkRange = req.rtkRange;
-            changed = true;
+      } else {
+        switch (req.op) {
+          case "open":
+          case "scan":
+            break;
+          case "prefs": {
+            if (req.lang && ["auto", "zh", "en"].includes(req.lang)) {
+              prefs.lang = req.lang;
+              await savePrefs();
+            }
+            break;
           }
-          if (req.ecoRange && validEcoRange(req.ecoRange) === req.ecoRange && req.ecoRange !== prefs.ecoRange) {
-            prefs.ecoRange = req.ecoRange;
-            changed = true;
+          case "stats": {
+            let changed = false;
+            if (req.rtkRange && validRtkRange(req.rtkRange) === req.rtkRange && req.rtkRange !== prefs.rtkRange) {
+              prefs.rtkRange = req.rtkRange;
+              changed = true;
+            }
+            if (req.ecoRange && validEcoRange(req.ecoRange) === req.ecoRange && req.ecoRange !== prefs.ecoRange) {
+              prefs.ecoRange = req.ecoRange;
+              changed = true;
+            }
+            if (changed) await savePrefs();
+            break;
           }
-          if (changed) await savePrefs();
-          break;
-        }
-        case "plan": {
-          if (!req.repair) throw new PlanError("unsupported");
-          pendingPlan = await buildPlan(req.repair, {
-            env,
-            rtkPath: detection.tools.rtk.path,
-            proxyPort: detection.net.proxyPort,
-            backups
-          });
-          preview = pendingPlan.preview;
-          message = {
-            zh: "\u8BF7\u6838\u5BF9\u5F71\u54CD\u8303\u56F4\uFF0C\u5E76\u5728\u4E24\u5206\u949F\u5185\u786E\u8BA4\u6216\u53D6\u6D88\u3002",
-            en: "Review the impact and confirm or cancel within two minutes."
-          };
-          break;
-        }
-        case "cancel": {
-          pendingPlan = void 0;
-          message = {
-            zh: "\u5DF2\u53D6\u6D88\u9884\u89C8\uFF0C\u672A\u5199\u5165\u4EFB\u4F55\u6587\u4EF6\u3002",
-            en: "Preview cancelled; no file was written."
-          };
-          break;
-        }
-        case "apply": {
-          const p = pendingPlan;
-          pendingPlan = void 0;
-          if (!p || !req.token || p.preview.token !== req.token)
-            throw new PlanError("stale", {
-              zh: "\u9884\u89C8\u5DF2\u5931\u6548\u6216\u5DF2\u53D6\u6D88\uFF0C\u8BF7\u91CD\u65B0\u751F\u6210\u9884\u89C8\u3002",
-              en: "The preview expired or was cancelled; generate a new one."
+          case "resetStats": {
+            orca.log(`tokenpilot: resetStats ${req.id}`);
+            const result = await resetStats(env, req.id);
+            if (result.ok) message = result.message;
+            else {
+              error = "unavailable";
+              errorDetail = result.message;
+            }
+            break;
+          }
+          case "plan": {
+            if (!req.repair) throw new PlanError("unsupported");
+            pendingPlan = await buildPlan(req.repair, {
+              env,
+              rtkPath: detection.tools.rtk.path,
+              proxyPort: detection.net.proxyPort,
+              backups
             });
-          const result = await p.commit();
-          if (result.record) {
-            backups[result.record.key] = result.record;
-            await saveBackups();
+            preview = pendingPlan.preview;
+            message = {
+              zh: "\u8BF7\u6838\u5BF9\u5F71\u54CD\u8303\u56F4\uFF0C\u5E76\u5728\u4E24\u5206\u949F\u5185\u786E\u8BA4\u6216\u53D6\u6D88\u3002",
+              en: "Review the impact and confirm or cancel within two minutes."
+            };
+            break;
           }
-          if (result.removeKey) {
-            delete backups[result.removeKey];
-            await saveBackups();
+          case "cancel": {
+            pendingPlan = void 0;
+            message = {
+              zh: "\u5DF2\u53D6\u6D88\u9884\u89C8\uFF0C\u672A\u5199\u5165\u4EFB\u4F55\u6587\u4EF6\u3002",
+              en: "Preview cancelled; no file was written."
+            };
+            break;
           }
-          message = {
-            zh: "\u5DF2\u5199\u5165\u5E76\u5B8C\u6210\u590D\u68C0\uFF1B\u7ED3\u679C\u89C1\u4E0B\u65B9\u91CD\u65B0\u68C0\u6D4B\u540E\u7684\u72B6\u6001\u3002",
-            en: "Written and re-checked; see the refreshed state below."
-          };
-          detection = await detectAll(env, backups, { fresh: true });
-          break;
+          case "apply": {
+            const p = pendingPlan;
+            pendingPlan = void 0;
+            if (!p || !req.token || p.preview.token !== req.token)
+              throw new PlanError("stale", {
+                zh: "\u9884\u89C8\u5DF2\u5931\u6548\u6216\u5DF2\u53D6\u6D88\uFF0C\u8BF7\u91CD\u65B0\u751F\u6210\u9884\u89C8\u3002",
+                en: "The preview expired or was cancelled; generate a new one."
+              });
+            const result = await p.commit();
+            if (result.record) {
+              backups[result.record.key] = result.record;
+              await saveBackups();
+            }
+            if (result.removeKey) {
+              delete backups[result.removeKey];
+              await saveBackups();
+            }
+            message = {
+              zh: "\u5DF2\u5199\u5165\u5E76\u5B8C\u6210\u590D\u68C0\uFF1B\u7ED3\u679C\u89C1\u4E0B\u65B9\u91CD\u65B0\u68C0\u6D4B\u540E\u7684\u72B6\u6001\u3002",
+              en: "Written and re-checked; see the refreshed state below."
+            };
+            detection = await detectAll(env, backups, { fresh: true });
+            break;
+          }
+          case "verify": {
+            if (!AGENT_IDS.includes(req.id)) throw new PlanError("unsupported");
+            const kinds = ["self", "explicit", "start", "check", "cancel"];
+            if (!kinds.includes(req.kind)) throw new PlanError("unsupported");
+            message = await handleVerify(req.id, req.kind, detection);
+            syncAutoTimer();
+            break;
+          }
+          default:
+            throw new PlanError("unsupported");
         }
-        case "verify": {
-          if (!AGENT_IDS.includes(req.id)) throw new PlanError("unsupported");
-          const kinds = ["self", "explicit", "start", "check", "cancel"];
-          if (!kinds.includes(req.kind)) throw new PlanError("unsupported");
-          message = await handleVerify(req.id, req.kind, detection);
-          break;
-        }
-        default:
-          throw new PlanError("unsupported");
       }
     } catch (e) {
       if (e instanceof PlanError) {
@@ -6241,6 +6374,14 @@ function activate(orca) {
       rtkStats(det.tools.rtk, prefs.rtkRange),
       ecoStats(det.tools.ecotokens, prefs.ecoRange)
     ]);
+    if (autoPoll) {
+      if (!autoActive()) return { data: fallbackSnapshot() };
+      for (const r of autoResults) {
+        if (stored[r.id]?.auto !== r.round || !r.round.pending) continue;
+        stored[r.id].auto = r.next;
+      }
+      syncAutoTimer();
+    }
     const views = buildViews(det, stored);
     const agents = det.agents.map((a) => {
       const v = views[a.id];
@@ -6296,6 +6437,8 @@ function activate(orca) {
   disposers.push(offAgent, offWorkspace);
   cleanup = () => {
     closed = true;
+    lifecycle++;
+    stopAutoTimer();
     if (timer) clearTimeout(timer);
     pendingPlan = void 0;
     for (const d of disposers) {

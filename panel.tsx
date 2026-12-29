@@ -52,6 +52,8 @@ const snapshotAtom = atom<Snapshot | null>(null);
 const pageAtom = atom<Page>("overview");
 const expandedAgentsAtom = atom<Partial<Record<AgentId, boolean>>>({});
 const busyAtom = atom<boolean>(false);
+const confirmResetAtom = atom<StatsColumn["id"] | null>(null);
+const resettingAtom = atom<StatsColumn["id"] | null>(null);
 const errorAtom = atom<PanelError | null>(null);
 const noticeAtom = atom<L | null>(null);
 const previewAtom = atom<PlanPreview | undefined>(undefined);
@@ -75,7 +77,7 @@ function tx(value: L | undefined): string {
 
 const STATE_LABEL: Record<State, L> = {
   verified: { zh: "已验证", en: "Verified" },
-  configured: { zh: "已配置未验证", en: "Configured, unverified" },
+  configured: { zh: "已配置", en: "Configured" },
   missing: { zh: "配置缺失", en: "Missing" },
   outdated: { zh: "版本过旧", en: "Outdated" },
   unsupported: { zh: "不支持", en: "Unsupported" },
@@ -85,7 +87,7 @@ const STATE_LABEL: Record<State, L> = {
 
 const STATE_TONE: Record<State, Tone> = {
   verified: "success",
-  configured: "accent",
+  configured: "success",
   missing: "warning",
   outdated: "warning",
   unsupported: "neutral",
@@ -112,10 +114,10 @@ const STATS_TONE: Record<StatsState, Tone> = {
 };
 
 const AUTO_LABEL: Record<AutoView["phase"], L> = {
-  idle: { zh: "未开始", en: "Not started" },
+  idle: { zh: "可选", en: "Optional" },
   pending: { zh: "观察中", en: "Watching" },
   verified: { zh: "已验证", en: "Verified" },
-  inconclusive: { zh: "结果不确定", en: "Inconclusive" },
+  inconclusive: { zh: "证据不足", en: "Insufficient evidence" },
   failed: { zh: "验证失败", en: "Failed" },
 };
 
@@ -207,6 +209,7 @@ function errorText(code: ErrorCode): string {
 }
 
 function go(page: Page) {
+  set(confirmResetAtom, null);
   set(pageAtom, page);
   set(errorAtom, null);
   set(noticeAtom, null);
@@ -218,6 +221,8 @@ async function send(req: Action) {
   if (openPreview && req.op !== "apply" && req.op !== "cancel") return;
 
   set(busyAtom, true);
+  set(confirmResetAtom, null);
+  if (req.op === "resetStats" && req.id !== "all") set(resettingAtom, req.id);
   set(errorAtom, null);
   set(noticeAtom, null);
   set(previewAtom, req.op === "apply" || req.op === "cancel" ? openPreview : undefined);
@@ -250,6 +255,7 @@ async function send(req: Action) {
       },
     });
   } finally {
+    set(resettingAtom, null);
     set(busyAtom, false);
   }
 }
@@ -287,6 +293,10 @@ function errorCallout(err: PanelError, locked: boolean) {
 
 function actionIcon(action: SegmentAction): IconName {
   return action.repair.mode === "restore" ? "refresh" : "wrench";
+}
+
+function visibleSegment(seg: Segment) {
+  return seg.key !== "interception" || seg.state === "failed";
 }
 
 function segmentRow(seg: Segment, showActions: boolean, chainVerified = false) {
@@ -445,19 +455,24 @@ function overview(d: Snapshot) {
       >
         <Text size="sm">
           {t(
-            "打开面板只读取配置、可执行文件与原生统计，不会自动修改配置、启停代理或安装工具。任何修复都先生成预览，由你确认后才写入，并保留仅含被改动段或键的备份用于回滚与复检。动态验证也只在你点击时运行。",
-            "Opening the panel only reads configuration, executables and native stats; it never edits configuration, starts/stops proxies or installs tools. Every repair first prepares a preview and writes only after you confirm, keeping a backup of just the touched section or key for rollback and re-check. Dynamic verification also runs only when you press it.",
+            "打开面板只读取配置、可执行文件与原生统计，不会自动修改配置、启停代理或安装工具。任何修复都先生成预览，由你确认后才写入，并保留仅含被改动段或键的备份用于回滚与复检。动态验证由你点击开始；开始观察后插件运行期间每 30 秒自动复检，也可随时手动复检或取消。",
+            "Opening the panel only reads configuration, executables and native stats; it never edits configuration, starts/stops proxies or installs tools. Every repair first prepares a preview and writes only after you confirm, keeping a backup of just the touched section or key for rollback and re-check. Dynamic verification starts when you press it; once watching, the plugin re-checks every 30 seconds while running, and you can re-check manually or cancel at any time.",
           )}
         </Text>
       </Callout>
 
-      {d.agents.map((agent) => agentCard(agent))}
+      {d.agents.map((agent) => agentCard(agent, d.verification[agent.id]?.auto))}
     </Stack>
   );
 }
 
-function agentCard(a: AgentReport) {
+function agentCard(a: AgentReport, auto?: AutoView) {
   const expanded = !!read(expandedAgentsAtom)[a.id];
+  const phase = auto?.phase ?? "idle";
+  const busyNow = read(busyAtom);
+  const hasPreview = !!read(previewAtom);
+  const locked = busyNow || hasPreview;
+  const ready = a.state === "configured" || a.state === "verified";
   return (
     <Card key={"agent-" + a.id}>
       <Stack gap="sm">
@@ -480,13 +495,47 @@ function agentCard(a: AgentReport) {
         </Row>
         {expanded && (
           <Stack gap="sm">
-            {a.segments.map((seg) => (
+            {a.segments.filter(visibleSegment).map((seg) => (
               <Stack key={"card-" + a.id + "-" + seg.key} gap="sm">
                 <Separator />
                 {segmentRow(seg, false, a.state === "verified")}
               </Stack>
             ))}
-            <Row justify="end">
+            <Row justify="end" align="center" wrap gap="sm">
+              {phase === "pending" ? (
+                <>
+                  <Text size="sm" muted>
+                    {t("观察中…", "Watching…")}
+                  </Text>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon="close"
+                    disabled={locked}
+                    onPress={() => send({ op: "verify", id: a.id, kind: "cancel" })}
+                  >
+                    {t("取消", "Cancel")}
+                  </Button>
+                </>
+              ) : phase === "verified" ? null : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  icon="play"
+                  tooltip={
+                    phase === "inconclusive" && auto?.pending
+                      ? t(
+                          "点击将重新开始观察并重设基线；当前观察会结束。",
+                          "Starting again restarts watching and resets the baseline; the current observation ends.",
+                        )
+                      : undefined
+                  }
+                  disabled={locked || !ready}
+                  onPress={() => send({ op: "verify", id: a.id, kind: "start" })}
+                >
+                  {t("开始观察", "Start watching")}
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="outline"
@@ -562,7 +611,7 @@ function agentPage(a: AgentReport, d: Snapshot) {
         </Text>
         <Card>
           <Stack gap="sm">
-            {a.segments.map((seg, i) => (
+            {a.segments.filter(visibleSegment).map((seg, i) => (
               <Stack key={"detail-" + a.id + "-" + seg.key} gap="sm">
                 {i > 0 && <Separator />}
                 {segmentRow(seg, true, a.state === "verified")}
@@ -592,10 +641,8 @@ function tierBlock(
     <Stack gap="xs">
       <Row justify="between" align="center" wrap gap="sm">
         <Text weight="semibold">{title}</Text>
-        {result ? (
+        {result && (
           <Badge tone={TIER_TONE[result.state]}>{tx(TIER_LABEL[result.state])}</Badge>
-        ) : (
-          <Badge tone="neutral">{t("未运行", "Not run")}</Badge>
         )}
       </Row>
       <Text size="sm" muted>
@@ -633,20 +680,22 @@ function autoBlock(agentId: AgentId, auto: AutoView, locked: boolean, ready: boo
     <Stack gap="sm">
       <Row justify="between" align="center" wrap gap="sm">
         <Text weight="semibold">
-          {t("③ 自动改写验证（真实操作）", "③ Auto-rewrite verification (real activity)")}
+          {t("验证真实改写（可选）", "Verify real rewriting (optional)")}
         </Text>
-        <Badge tone={AUTO_TONE[auto.phase]}>{tx(AUTO_LABEL[auto.phase])}</Badge>
+        {auto.phase !== "idle" && (
+          <Badge tone={AUTO_TONE[auto.phase]}>{tx(AUTO_LABEL[auto.phase])}</Badge>
+        )}
       </Row>
       <Text size="sm" muted>
         {t(
-          "步骤：① 开始观察（记录原生统计与当前智能体会话基线）→ ② 在目标智能体中执行会触发改写的真实操作，例如让它执行 git status → ③ 回到这里点击“复检”。观察期间只运行目标智能体，不要同时使用其他可能共用压缩计数器的智能体。",
-          "Steps: 1) Start watching (records the native stats and current agent-session baseline) → 2) perform a real action in the target agent that triggers rewriting, such as asking it to run git status → 3) come back and press Re-check. Use only the target agent while watching; do not run other agents that may share the compression counters.",
+          "流程：开始观察（记录原生统计与会话基线）→ 在目标智能体正常使用工具（如 git status）→ 观察期插件运行期间每 30 秒自动复检，满足条件自动完成；也可手动复检或取消。观察期间仅运行目标智能体，避免其他智能体共用压缩计数。",
+          "Flow: start watching (records native stats and session baseline) → use the target agent normally (such as git status) → while the plugin runs it re-checks every 30 seconds during observation and completes automatically when conditions are met; you can also re-check manually or cancel. Use only the target agent while watching so other agents do not share the compression counters.",
         )}
       </Text>
       <Text size="sm">
         {t(
-          "仅当配置与版本未变、相关压缩计数与节省同步增长，且目标智能体确有新活动（同时排除其他智能体共用计数器）时，才会标记为已验证。端口可达、doctor 通过或仅命令数增加都不足以通过。",
-          "It is marked verified only when configuration and versions are unchanged, the relevant compression count and savings both grow, and the target agent really had new activity (excluding other agents sharing the counter). Reachable ports, a passing doctor run or a rising command count alone never suffice.",
+          "仅当配置与版本未变、相关压缩计数与节省同步增长，且目标智能体确有新活动（同时排除其他智能体共用计数器）时，才会标记为已验证。端口可达、doctor 通过或仅命令数增加都不足以通过；未通过仅影响本次可选验证，不改变上方配置状态。",
+          "Marked verified only when config and versions are unchanged, the relevant compression count and savings both grow, and the target agent really had new activity (excluding other agents sharing the counter). Reachable ports, a passing doctor run or a rising command count never suffice; failing this optional check does not change the configured status above.",
         )}
       </Text>
       {pending && (
@@ -655,14 +704,14 @@ function autoBlock(agentId: AgentId, auto: AutoView, locked: boolean, ready: boo
           icon="info"
           title={
             auto.phase === "inconclusive"
-              ? t("尚不能确认，继续观察", "Not confirmed yet; keep watching")
+              ? t("证据不足，继续观察", "Insufficient evidence; keep watching")
               : t("正在观察", "Watching")
           }
         >
           <Text size="sm">
             {t(
-              "在目标智能体完成真实操作后点击“复检”。若计数、节省或会话条件未满足，可继续操作后再次复检，或取消本次观察。",
-              "Press Re-check after the real action in the target agent. If the count, savings or session conditions are not met, perform more activity and re-check again, or cancel this attempt.",
+              "开始观察后，请在目标智能体正常使用工具。插件运行期间每 30 秒自动复检，满足条件后自动完成；也可点击“复检”手动触发，或取消本次观察。若计数、节省、会话或归因条件未满足，会继续观察；这只影响本验证，不代表链路配置失败。",
+              "After starting, use the target agent normally. While the plugin runs it re-checks automatically every 30 seconds and completes when conditions are met; you can also press Re-check manually or cancel. If count, savings, session or attribution conditions are not met, watching continues; this affects only this optional check, not the configured chain.",
             )}
           </Text>
         </Callout>
@@ -671,8 +720,8 @@ function autoBlock(agentId: AgentId, auto: AutoView, locked: boolean, ready: boo
         <Callout tone="warning" icon="warning" title={t("链路未全部就绪", "Chain not fully ready")}>
           <Text size="sm">
             {t(
-              "自动改写验证只在链路各段均已就绪（已配置未验证）时开始；请先修复上方未就绪的段并重新检查。",
-              "Auto-rewrite verification starts only when every chain segment is ready (configured, unverified). Fix the not-ready segments above and refresh first.",
+              "真实改写验证需先修复上方未就绪的段并重新检查；链路配置齐全即可完成配置状态，无需运行此验证。",
+              "Fix the not-ready segments above and refresh before real-rewrite verification; a fully configured chain is already complete without this optional check.",
             )}
           </Text>
         </Callout>
@@ -749,24 +798,24 @@ function verificationCard(a: AgentReport, view: VerificationView, locked: boolea
     `Feeds a git status sample to rtk hook ${a.id} and checks whether the output is rewritten to rtk git status. This verifies the hook command only, not a live agent or real traffic.`,
   );
   return (
-    <Card title={t("动态验证", "Dynamic verification")}>
+    <Card title={t("动态验证（可选）", "Dynamic verification (optional)")}>
       <Stack gap="md">
         <Text size="sm" muted>
           {a.id === "opencode"
             ? t(
-                "所有验证只在你点击时运行，不会自动触发或轮询。只有自动改写验证关联到真实智能体操作与压缩结果时，该链路才标记为“已验证”。",
-                "Checks run only when clicked. The chain is marked Verified only when auto-rewrite ties real agent activity to compression results.",
+                "配置齐全即已完成；以下验证均为可选，后端自检只在你点击时运行。只有“验证真实改写（可选）”在开始观察后、插件运行期间每 30 秒自动复检（也可手动触发或取消），并关联到真实智能体操作与压缩结果时，该链路才显示“已验证”。",
+                "A fully configured chain is already complete. The checks below are optional; backend self-check runs only when clicked. Only Verify real rewriting (optional) re-checks automatically every 30 seconds while the plugin runs after you start watching (you can also re-check manually or cancel), and the chain shows Verified only when it ties real agent activity to compression results.",
               )
             : t(
-                "所有验证只在你点击时运行，不会自动触发或轮询。三层互不替代：后端自检、显式运行 RTK、智能体自动改写；只有自动改写层关联到真实智能体操作与压缩结果时，该链路才标记为“已验证”。",
-                "Every check runs only when you press it; nothing is automatic or polled. The three tiers do not replace each other: backend self-check, explicit RTK run and agent auto-rewrite. The chain is marked Verified only when auto-rewrite ties real agent activity to compression results.",
+                "配置齐全即已完成；以下三层验证均为可选，互不替代；后端自检与显式运行只在你点击时运行，只有“验证真实改写（可选）”在开始观察后、插件运行期间每 30 秒自动复检（也可手动触发或取消）。只有它关联到真实智能体操作与压缩结果时，该链路才显示“已验证”。",
+                "A fully configured chain is already complete. The three checks below are optional and independent; backend self-check and explicit run happen only when clicked. Only Verify real rewriting (optional) re-checks automatically every 30 seconds while the plugin runs after you start watching (you can also re-check manually or cancel). The chain shows Verified only when it ties real agent activity to compression results.",
               )}
         </Text>
 
         {tierBlock(
           a.id,
           "self",
-          t("① 后端自检", "① Backend self-check"),
+          t("后端自检", "Backend self-check"),
           selfDesc,
           view.self,
           locked,
@@ -780,7 +829,7 @@ function verificationCard(a: AgentReport, view: VerificationView, locked: boolea
             {tierBlock(
               a.id,
               "explicit",
-              t("② 显式运行 RTK", "② Explicit RTK run"),
+              t("显式运行 RTK", "Explicit RTK run"),
               explicitDesc,
               view.explicit,
               locked,
@@ -976,6 +1025,29 @@ function statsCard(col: StatsColumn) {
             <CodeView code={col.raw} language="json" wrap maxHeight="md" />
           </Collapsible>
         )}
+        {read(confirmResetAtom) === col.id ? (
+          <Callout tone="danger" icon="warning" title={t(`清空 ${col.title} 的全部统计？`, `Clear all ${col.title} stats?`)}>
+            <Stack gap="sm">
+              <Text size="sm">
+                {t("将清空所有时间范围的统计，无法恢复。确认继续？", "This permanently clears stats for all time ranges. Continue?")}
+              </Text>
+              <Row gap="sm" wrap>
+                <Button size="sm" tone="danger" disabled={locked} onPress={() => send({ op: "resetStats", id: col.id })}>
+                  {t("确认清空", "Confirm clear")}
+                </Button>
+                <Button size="sm" variant="ghost" disabled={locked} onPress={() => set(confirmResetAtom, null)}>
+                  {t("取消", "Cancel")}
+                </Button>
+              </Row>
+            </Stack>
+          </Callout>
+        ) : (
+          <Row>
+            <Button size="sm" variant="outline" tone="danger" disabled={locked} onPress={() => set(confirmResetAtom, col.id)}>
+              {read(resettingAtom) === col.id ? t("正在清空…", "Clearing…") : t("清空统计", "Clear stats")}
+            </Button>
+          </Row>
+        )}
       </Stack>
     </Card>
   );
@@ -1001,8 +1073,8 @@ function statsPage(d: Snapshot) {
       >
         <Text size="sm">
           {t(
-            "两栏都只读取各自 CLI 的命令输出，并在下方保留命令原文。切换任一栏的时间范围只影响该栏；统计读取失败不会阻止链路诊断与修复。",
-            "Both columns only read their own CLI output and show the exact command below. Changing one column's range affects only that column; a stats failure never blocks chain diagnostics or repairs.",
+            "时间范围只影响当前栏的显示。清空统计会删除该后端所有时间范围的记录。",
+            "The range only affects what this column shows. Clearing stats removes all records for that backend across all time ranges.",
           )}
         </Text>
       </Callout>
