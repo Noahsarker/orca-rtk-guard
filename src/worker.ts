@@ -16,7 +16,7 @@ import {
   detectAll,
   type Detection,
 } from "./detect";
-import { ecoStats, RTK_RANGES, ECO_RANGES, rtkStats } from "./stats";
+import { ecoStats, RTK_RANGES, ECO_RANGES, resetStats, rtkStats } from "./stats";
 import {
   buildPlan,
   PlanError,
@@ -287,6 +287,16 @@ export default function activate(orca: OrcaWorkerApi) {
             changed = true;
           }
           if (changed) await savePrefs();
+          break;
+        }
+        case "resetStats": {
+          orca.log(`tokenpilot: resetStats ${req.id}`);
+          const result = await resetStats(env, req.id);
+          if (result.ok) message = result.message;
+          else {
+            error = "unavailable";
+            errorDetail = result.message;
+          }
           break;
         }
         case "plan": {

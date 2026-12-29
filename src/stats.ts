@@ -1,5 +1,40 @@
 import type { L, StatsColumn, StatsState } from "./protocol";
-import { exec, firstLine, type ToolInfo } from "./env";
+import { exec, findExecutable, firstLine, type EnvPaths, type ToolInfo } from "./env";
+
+export async function resetStats(
+  env: EnvPaths,
+  id: StatsColumn["id"] | "all",
+): Promise<{ ok: boolean; message: L }> {
+  if (id === "all") {
+    const results = await Promise.all([resetStats(env, "rtk"), resetStats(env, "ecotokens")]);
+    return {
+      ok: results.every((r) => r.ok),
+      message: {
+        zh: results.map((r) => r.message.zh).join(" "),
+        en: results.map((r) => r.message.en).join(" "),
+      },
+    };
+  }
+  if (id !== "rtk" && id !== "ecotokens")
+    return { ok: false, message: { zh: "未知统计后端。", en: "Unknown stats backend." } };
+  const bin = findExecutable(env, id);
+  if (!bin) return {
+    ok: false,
+    message: { zh: `未找到 ${id} 可执行文件。`, en: `${id} executable not found.` },
+  };
+  const args = id === "rtk" ? ["gain", "--reset", "--yes"] : ["clear", "--all", "--yes"];
+  const result = await exec(bin, args);
+  if (result.ok) return {
+    ok: true,
+    message: { zh: `${id} 统计已清空。`, en: `Cleared ${id} stats.` },
+  };
+  const reason = firstLine(result.stderr.trim() || result.stdout.trim()) ||
+    (result.code !== null ? `exit ${result.code}` : result.signal || result.error);
+  return {
+    ok: false,
+    message: { zh: `清空 ${id} 统计失败：${reason}`, en: `Failed to clear ${id} stats: ${reason}` },
+  };
+}
 
 const num = (v: unknown): v is number =>
   typeof v === "number" && Number.isFinite(v);

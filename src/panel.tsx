@@ -52,6 +52,8 @@ const snapshotAtom = atom<Snapshot | null>(null);
 const pageAtom = atom<Page>("overview");
 const expandedAgentsAtom = atom<Partial<Record<AgentId, boolean>>>({});
 const busyAtom = atom<boolean>(false);
+const confirmResetAtom = atom<StatsColumn["id"] | null>(null);
+const resettingAtom = atom<StatsColumn["id"] | null>(null);
 const errorAtom = atom<PanelError | null>(null);
 const noticeAtom = atom<L | null>(null);
 const previewAtom = atom<PlanPreview | undefined>(undefined);
@@ -207,6 +209,7 @@ function errorText(code: ErrorCode): string {
 }
 
 function go(page: Page) {
+  set(confirmResetAtom, null);
   set(pageAtom, page);
   set(errorAtom, null);
   set(noticeAtom, null);
@@ -218,6 +221,8 @@ async function send(req: Action) {
   if (openPreview && req.op !== "apply" && req.op !== "cancel") return;
 
   set(busyAtom, true);
+  set(confirmResetAtom, null);
+  if (req.op === "resetStats" && req.id !== "all") set(resettingAtom, req.id);
   set(errorAtom, null);
   set(noticeAtom, null);
   set(previewAtom, req.op === "apply" || req.op === "cancel" ? openPreview : undefined);
@@ -250,6 +255,7 @@ async function send(req: Action) {
       },
     });
   } finally {
+    set(resettingAtom, null);
     set(busyAtom, false);
   }
 }
@@ -287,6 +293,10 @@ function errorCallout(err: PanelError, locked: boolean) {
 
 function actionIcon(action: SegmentAction): IconName {
   return action.repair.mode === "restore" ? "refresh" : "wrench";
+}
+
+function visibleSegment(seg: Segment) {
+  return seg.key !== "interception" || seg.state === "failed";
 }
 
 function segmentRow(seg: Segment, showActions: boolean, chainVerified = false) {
@@ -480,7 +490,7 @@ function agentCard(a: AgentReport) {
         </Row>
         {expanded && (
           <Stack gap="sm">
-            {a.segments.map((seg) => (
+            {a.segments.filter(visibleSegment).map((seg) => (
               <Stack key={"card-" + a.id + "-" + seg.key} gap="sm">
                 <Separator />
                 {segmentRow(seg, false, a.state === "verified")}
@@ -562,7 +572,7 @@ function agentPage(a: AgentReport, d: Snapshot) {
         </Text>
         <Card>
           <Stack gap="sm">
-            {a.segments.map((seg, i) => (
+            {a.segments.filter(visibleSegment).map((seg, i) => (
               <Stack key={"detail-" + a.id + "-" + seg.key} gap="sm">
                 {i > 0 && <Separator />}
                 {segmentRow(seg, true, a.state === "verified")}
@@ -976,6 +986,29 @@ function statsCard(col: StatsColumn) {
             <CodeView code={col.raw} language="json" wrap maxHeight="md" />
           </Collapsible>
         )}
+        {read(confirmResetAtom) === col.id ? (
+          <Callout tone="danger" icon="warning" title={t(`清空 ${col.title} 的全部统计？`, `Clear all ${col.title} stats?`)}>
+            <Stack gap="sm">
+              <Text size="sm">
+                {t("将清空所有时间范围的统计，无法恢复。确认继续？", "This permanently clears stats for all time ranges. Continue?")}
+              </Text>
+              <Row gap="sm" wrap>
+                <Button size="sm" tone="danger" disabled={locked} onPress={() => send({ op: "resetStats", id: col.id })}>
+                  {t("确认清空", "Confirm clear")}
+                </Button>
+                <Button size="sm" variant="ghost" disabled={locked} onPress={() => set(confirmResetAtom, null)}>
+                  {t("取消", "Cancel")}
+                </Button>
+              </Row>
+            </Stack>
+          </Callout>
+        ) : (
+          <Row>
+            <Button size="sm" variant="outline" tone="danger" disabled={locked} onPress={() => set(confirmResetAtom, col.id)}>
+              {read(resettingAtom) === col.id ? t("正在清空…", "Clearing…") : t("清空统计", "Clear stats")}
+            </Button>
+          </Row>
+        )}
       </Stack>
     </Card>
   );
@@ -1001,8 +1034,8 @@ function statsPage(d: Snapshot) {
       >
         <Text size="sm">
           {t(
-            "两栏都只读取各自 CLI 的命令输出，并在下方保留命令原文。切换任一栏的时间范围只影响该栏；统计读取失败不会阻止链路诊断与修复。",
-            "Both columns only read their own CLI output and show the exact command below. Changing one column's range affects only that column; a stats failure never blocks chain diagnostics or repairs.",
+            "时间范围只影响当前栏的显示。清空统计会删除该后端所有时间范围的记录。",
+            "The range only affects what this column shows. Clearing stats removes all records for that backend across all time ranges.",
           )}
         </Text>
       </Callout>
