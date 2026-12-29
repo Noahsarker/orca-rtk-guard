@@ -77,7 +77,7 @@ function tx(value: L | undefined): string {
 
 const STATE_LABEL: Record<State, L> = {
   verified: { zh: "已验证", en: "Verified" },
-  configured: { zh: "已配置未验证", en: "Configured, unverified" },
+  configured: { zh: "已配置", en: "Configured" },
   missing: { zh: "配置缺失", en: "Missing" },
   outdated: { zh: "版本过旧", en: "Outdated" },
   unsupported: { zh: "不支持", en: "Unsupported" },
@@ -87,7 +87,7 @@ const STATE_LABEL: Record<State, L> = {
 
 const STATE_TONE: Record<State, Tone> = {
   verified: "success",
-  configured: "accent",
+  configured: "success",
   missing: "warning",
   outdated: "warning",
   unsupported: "neutral",
@@ -114,10 +114,10 @@ const STATS_TONE: Record<StatsState, Tone> = {
 };
 
 const AUTO_LABEL: Record<AutoView["phase"], L> = {
-  idle: { zh: "未开始", en: "Not started" },
+  idle: { zh: "可选", en: "Optional" },
   pending: { zh: "观察中", en: "Watching" },
   verified: { zh: "已验证", en: "Verified" },
-  inconclusive: { zh: "结果不确定", en: "Inconclusive" },
+  inconclusive: { zh: "证据不足", en: "Insufficient evidence" },
   failed: { zh: "验证失败", en: "Failed" },
 };
 
@@ -602,10 +602,8 @@ function tierBlock(
     <Stack gap="xs">
       <Row justify="between" align="center" wrap gap="sm">
         <Text weight="semibold">{title}</Text>
-        {result ? (
+        {result && (
           <Badge tone={TIER_TONE[result.state]}>{tx(TIER_LABEL[result.state])}</Badge>
-        ) : (
-          <Badge tone="neutral">{t("未运行", "Not run")}</Badge>
         )}
       </Row>
       <Text size="sm" muted>
@@ -643,20 +641,22 @@ function autoBlock(agentId: AgentId, auto: AutoView, locked: boolean, ready: boo
     <Stack gap="sm">
       <Row justify="between" align="center" wrap gap="sm">
         <Text weight="semibold">
-          {t("③ 自动改写验证（真实操作）", "③ Auto-rewrite verification (real activity)")}
+          {t("验证真实改写（可选）", "Verify real rewriting (optional)")}
         </Text>
-        <Badge tone={AUTO_TONE[auto.phase]}>{tx(AUTO_LABEL[auto.phase])}</Badge>
+        {auto.phase !== "idle" && (
+          <Badge tone={AUTO_TONE[auto.phase]}>{tx(AUTO_LABEL[auto.phase])}</Badge>
+        )}
       </Row>
       <Text size="sm" muted>
         {t(
-          "步骤：① 开始观察（记录原生统计与当前智能体会话基线）→ ② 在目标智能体中执行会触发改写的真实操作，例如让它执行 git status → ③ 回到这里点击“复检”。观察期间只运行目标智能体，不要同时使用其他可能共用压缩计数器的智能体。",
-          "Steps: 1) Start watching (records the native stats and current agent-session baseline) → 2) perform a real action in the target agent that triggers rewriting, such as asking it to run git status → 3) come back and press Re-check. Use only the target agent while watching; do not run other agents that may share the compression counters.",
+          "流程：开始观察（记录原生统计与会话基线）→ 在目标智能体执行真实操作（如 git status）→ 回面板复检。观察期间仅运行目标智能体，避免其他智能体共用压缩计数。",
+          "Flow: start watching (records native stats and session baseline) → perform a real action in the target agent (such as git status) → re-check here. Use only the target agent while watching so other agents do not share the compression counters.",
         )}
       </Text>
       <Text size="sm">
         {t(
-          "仅当配置与版本未变、相关压缩计数与节省同步增长，且目标智能体确有新活动（同时排除其他智能体共用计数器）时，才会标记为已验证。端口可达、doctor 通过或仅命令数增加都不足以通过。",
-          "It is marked verified only when configuration and versions are unchanged, the relevant compression count and savings both grow, and the target agent really had new activity (excluding other agents sharing the counter). Reachable ports, a passing doctor run or a rising command count alone never suffice.",
+          "仅当配置与版本未变、相关压缩计数与节省同步增长，且目标智能体确有新活动（同时排除其他智能体共用计数器）时，才会标记为已验证。端口可达、doctor 通过或仅命令数增加都不足以通过；未通过仅影响本次可选验证，不改变上方配置状态。",
+          "Marked verified only when config and versions are unchanged, the relevant compression count and savings both grow, and the target agent really had new activity (excluding other agents sharing the counter). Reachable ports, a passing doctor run or a rising command count never suffice; failing this optional check does not change the configured status above.",
         )}
       </Text>
       {pending && (
@@ -665,14 +665,14 @@ function autoBlock(agentId: AgentId, auto: AutoView, locked: boolean, ready: boo
           icon="info"
           title={
             auto.phase === "inconclusive"
-              ? t("尚不能确认，继续观察", "Not confirmed yet; keep watching")
+              ? t("证据不足，继续观察", "Insufficient evidence; keep watching")
               : t("正在观察", "Watching")
           }
         >
           <Text size="sm">
             {t(
-              "在目标智能体完成真实操作后点击“复检”。若计数、节省或会话条件未满足，可继续操作后再次复检，或取消本次观察。",
-              "Press Re-check after the real action in the target agent. If the count, savings or session conditions are not met, perform more activity and re-check again, or cancel this attempt.",
+              "在目标智能体完成真实操作后点击“复检”。若计数、节省、会话或归因条件未满足，可继续操作后再次复检，或取消本次观察；这只影响本验证，不代表链路配置失败。",
+              "Press Re-check after real activity in the target agent. If count, savings, session or attribution conditions are not met, do more activity and re-check, or cancel; this affects only this optional check, not the configured chain.",
             )}
           </Text>
         </Callout>
@@ -681,8 +681,8 @@ function autoBlock(agentId: AgentId, auto: AutoView, locked: boolean, ready: boo
         <Callout tone="warning" icon="warning" title={t("链路未全部就绪", "Chain not fully ready")}>
           <Text size="sm">
             {t(
-              "自动改写验证只在链路各段均已就绪（已配置未验证）时开始；请先修复上方未就绪的段并重新检查。",
-              "Auto-rewrite verification starts only when every chain segment is ready (configured, unverified). Fix the not-ready segments above and refresh first.",
+              "真实改写验证需先修复上方未就绪的段并重新检查；链路配置齐全即可完成配置状态，无需运行此验证。",
+              "Fix the not-ready segments above and refresh before real-rewrite verification; a fully configured chain is already complete without this optional check.",
             )}
           </Text>
         </Callout>
@@ -759,24 +759,24 @@ function verificationCard(a: AgentReport, view: VerificationView, locked: boolea
     `Feeds a git status sample to rtk hook ${a.id} and checks whether the output is rewritten to rtk git status. This verifies the hook command only, not a live agent or real traffic.`,
   );
   return (
-    <Card title={t("动态验证", "Dynamic verification")}>
+    <Card title={t("动态验证（可选）", "Dynamic verification (optional)")}>
       <Stack gap="md">
         <Text size="sm" muted>
           {a.id === "opencode"
             ? t(
-                "所有验证只在你点击时运行，不会自动触发或轮询。只有自动改写验证关联到真实智能体操作与压缩结果时，该链路才标记为“已验证”。",
-                "Checks run only when clicked. The chain is marked Verified only when auto-rewrite ties real agent activity to compression results.",
+                "配置齐全即已完成；以下验证均为可选，只在你点击时运行，不会自动触发或轮询。只有“验证真实改写（可选）”关联到真实智能体操作与压缩结果时，该链路才显示“已验证”。",
+                "A fully configured chain is already complete. The checks below are optional and run only when clicked, never automatically or by polling. The chain shows Verified only when real-rewrite verification ties real agent activity to compression results.",
               )
             : t(
-                "所有验证只在你点击时运行，不会自动触发或轮询。三层互不替代：后端自检、显式运行 RTK、智能体自动改写；只有自动改写层关联到真实智能体操作与压缩结果时，该链路才标记为“已验证”。",
-                "Every check runs only when you press it; nothing is automatic or polled. The three tiers do not replace each other: backend self-check, explicit RTK run and agent auto-rewrite. The chain is marked Verified only when auto-rewrite ties real agent activity to compression results.",
+                "配置齐全即已完成；以下三层验证均为可选，互不替代，只在你点击时运行，不会自动触发或轮询。只有“验证真实改写（可选）”关联到真实智能体操作与压缩结果时，该链路才显示“已验证”。",
+                "A fully configured chain is already complete. The three checks below are optional, independent and run only when clicked, never automatically or by polling. The chain shows Verified only when real-rewrite verification ties real agent activity to compression results.",
               )}
         </Text>
 
         {tierBlock(
           a.id,
           "self",
-          t("① 后端自检", "① Backend self-check"),
+          t("后端自检", "Backend self-check"),
           selfDesc,
           view.self,
           locked,
@@ -790,7 +790,7 @@ function verificationCard(a: AgentReport, view: VerificationView, locked: boolea
             {tierBlock(
               a.id,
               "explicit",
-              t("② 显式运行 RTK", "② Explicit RTK run"),
+              t("显式运行 RTK", "Explicit RTK run"),
               explicitDesc,
               view.explicit,
               locked,

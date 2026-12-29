@@ -20,7 +20,7 @@ Orca 本地插件，诊断 Claude Code、Codex 与 OpenCode v2 三条压缩链�
 │  interception.ts  接管冲突分析            │
 │  stats.ts         原生节省统计            │
 │  repair.ts        预览 · 写入 · 回滚     │
-│  verify.ts        三层动态验证            │
+│  verify.ts        可选动态验证           │
 │  env.ts           路径解析 · 文件 I/O    │
 └──────────────────┬───────────────────────┘
                    │ 只读探测；确认后有限写入
@@ -42,7 +42,7 @@ Orca 本地插件，诊断 Claude Code、Codex 与 OpenCode v2 三条压缩链�
 
 端口从实际配置推导，无配置时回退默认 8080 / 15721。授权记录只显示 `stored` 计数，不推断额度或账号有效性。
 
-**状态**：`verified` 已验证 · `configured` 已配置未验证 · `missing` 配置缺失 · `outdated` 版本过旧 · `unsupported` 不支持 · `unknown` 未知 · `failed` 检测失败
+**状态**：`verified` 已验证 · `configured` 已配置（配置齐全即完成，无需额外验证步骤） · `missing` 配置缺失 · `outdated` 版本过旧 · `unsupported` 不支持 · `unknown` 未知 · `failed` 检测失败
 
 ## 重复接管检查
 
@@ -72,15 +72,15 @@ node ~/.config/opencode/bin/ecotokens-shim.mjs restore
 
 打开面板只执行只读命令与本地 TCP/HTTP 探测，不自动修改任何配置、不启停代理。修复仅覆盖 Claude 的 PreToolUse / PostToolUse hook 与 `ANTHROPIC_BASE_URL`，以及 Codex 的 PreToolUse hook；其余一切只检测不自动改写。每次写入前生成预览（含差异与两分钟有效期），确认后原子写入并复检，失败自动恢复；回滚仅在文件未被进一步改动时可用。
 
-## 动态验证（仅用户触发）
+## 动态验证（可选，仅用户触发）
 
-面板不轮询。三层互相独立、逐层递进：
+配置齐全即已完成：链路各段显示“已配置”（成功样式），无需运行任何验证；若可选的真实改写验证已通过，则保留“已验证”档。动态验证均为可选，只在你点击时运行，不自动触发或轮询，也不改变配置是否完成。三层互相独立：
 
 1. **后端自检** — RTK 版本、hook 命令可用性、监听状态；仅说明后端基本可用。
-2. **显式运行** — 向 `rtk hook <agent>` 传入 `git status` 样本，检查输出是否改写为 `rtk git status`；仅验证 Hook 本身。
-3. **自动改写验证** — 点“开始观察”记录原生统计与 Orca 会话基线；在目标智能体执行真实操作后点“复检”。链路全部已配置且观察期指纹未变、原生计数与节省同时增长、目标智能体有活动会话且无共用计数干扰时，才标记“已验证”。
+2. **显式运行 RTK** — 向 `rtk hook <agent>` 传入 `git status` 样本，检查输出是否改写为 `rtk git status`；仅验证 Hook 本身。
+3. **验证真实改写（可选）** — 点“开始观察”记录原生统计与 Orca 会话基线，到目标智能体执行真实操作（如 `git status`），再回面板点“复检”；进行中可随时取消观察。仅当链路已配置且观察期指纹未变、原生计数与节省同时增长、目标智能体有活动会话且无共用计数干扰（OpenCode 另按 OpenCode 计数归因）时，才标记“已验证”。条件未满足时仅在验证区显示“观察中”“证据不足”或“验证失败”，不影响上方配置完成态。
 
-已验证结果在配置或版本变化后自动失效。
+已验证结果在配置或版本变化后自动失效。动态验证的严格判定规则不因可选项的展示调整而改变。
 
 ## 原生统计
 
@@ -117,7 +117,7 @@ tokenpilot/
     interception.ts        接管配置与冲突分析
     stats.ts               原生统计解析
     repair.ts              预览、原子写入、备份与回滚
-    verify.ts              三层动态验证与持久化
+    verify.ts              可选动态验证与持久化
     worker.ts              请求分发
     panel.tsx              面板 UI
   shims/opencode-v2/

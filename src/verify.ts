@@ -53,8 +53,8 @@ export function blankAuto(note?: L): StoredAuto {
     startedAt: 0,
     checkedAt: 0,
     note: note ?? {
-      zh: "尚未开始自动改写验证。",
-      en: "Auto-rewrite verification has not started.",
+      zh: "真实改写验证为可选项，仅在你点击时运行。",
+      en: "Real-rewrite verification is optional and runs only when you start it.",
     },
   };
 }
@@ -148,8 +148,8 @@ export function buildViews(
           startedAt: a.startedAt,
           checkedAt: a.checkedAt,
           note: {
-            zh: "验证后配置或版本已变化，或链路不再完整登记，结果已失效；请重新开始自动改写验证。",
-            en: "Config/versions changed after verification, or the chain is no longer fully configured; the result is invalid. Start auto-rewrite verification again.",
+            zh: "验证后配置或版本已变化，或链路不再完整登记，已验证结果已失效；如仍需验证，可重新运行真实改写验证。",
+            en: "Config/versions changed after verification, or the chain is no longer fully configured; the verified result is invalid. Run real-rewrite verification again if needed.",
           },
         };
       } else {
@@ -317,8 +317,8 @@ export async function explicitCheck(d: Detection, agent: AgentId): Promise<TierR
     return {
       state: "unsupported",
       detail: {
-        zh: "不适用：OpenCode 使用 ecotokens，不经过 RTK Hook；请使用自动改写验证。",
-        en: "Not applicable: OpenCode uses ecotokens, not RTK Hook; use auto-rewrite verification.",
+        zh: "不适用：OpenCode 使用 ecotokens，不经过 RTK Hook；如需端到端验证，可运行“验证真实改写（可选）”。",
+        en: "Not applicable: OpenCode uses ecotokens, not RTK Hook; for end-to-end verification, use Verify real rewriting (optional).",
       },
       at: now,
     };
@@ -407,8 +407,8 @@ export async function autoStart(
       checkedAt: now,
       fp,
       note: {
-        zh: "该智能体的链路尚未全部就绪，未开始观察；请先修复缺失、过旧、未知或检测失败的段并重新检查。",
-        en: "This agent's chain is not fully ready; observation was not started. Fix missing, outdated, unknown or failed segments, refresh, then try again.",
+        zh: "该智能体的链路未全部就绪，无法开启真实改写验证；请先修复缺失、过旧、未知或检测失败的段并重新检查。",
+        en: "This agent's chain is not fully ready, so real-rewrite verification cannot start. Fix missing, outdated, unknown or failed segments, refresh, then try again.",
       },
     };
   const baseline: NonNullable<StoredAuto["baseline"]> = {};
@@ -455,8 +455,8 @@ export async function autoStart(
       checkedAt: now,
       fp,
       note: {
-        zh: `无法读取 Orca 智能体会话（agents.list：${sess.code}），未开始观察。请先让 Orca 聚焦一个工作区后重试。`,
-        en: `Could not read Orca agent sessions (agents.list: ${sess.code}); observation was not started. Focus a workspace in Orca and retry.`,
+        zh: `无法读取 Orca 智能体会话（agents.list：${sess.code}），无法开启真实改写验证。请先让 Orca 聚焦一个工作区后重试。`,
+        en: `Could not read Orca agent sessions (agents.list: ${sess.code}); real-rewrite verification cannot start. Focus a workspace in Orca and retry.`,
       },
     };
   const baselineSessions = sessionMap(sess.obs);
@@ -509,8 +509,8 @@ export async function autoCheck(
       pending: true,
       checkedAt: now,
       note: {
-        zh: "该智能体的链路当前未全部就绪，本次复检不能标记为已验证；请先修复未就绪的段并重新检查，再继续复检。",
-        en: "This agent's chain is not fully ready, so this check cannot verify it. Fix the not-ready segments, refresh, and re-check again.",
+        zh: "该智能体的链路当前未全部就绪，本次复检无法验证真实改写；请先修复未就绪的段并重新检查，再继续复检。此提示仅针对本次可选验证。",
+        en: "This agent's chain is not fully ready, so this check cannot verify real rewriting. Fix the not-ready segments, refresh, and re-check; this notice concerns only this optional verification.",
       },
     };
   const sess = await readSessions(list);
@@ -521,8 +521,8 @@ export async function autoCheck(
       pending: true,
       checkedAt: now,
       note: {
-        zh: `无法读取 Orca 智能体会话（agents.list：${sess.code}），不能关联真实操作，未标记已验证。`,
-        en: `Could not read Orca agent sessions (agents.list: ${sess.code}); cannot correlate a real operation, so not verified.`,
+        zh: `无法读取 Orca 智能体会话（agents.list：${sess.code}），本次验证证据不足，暂不能确认；这不影响上方配置状态。`,
+        en: `Could not read Orca agent sessions (agents.list: ${sess.code}); this check has insufficient evidence and cannot confirm; the configured status above is unaffected.`,
       },
     };
   const base = auto.baselineSessions ?? {};
@@ -563,8 +563,8 @@ export async function autoCheck(
         pending: true,
         checkedAt: now,
         note: {
-          zh: `ecotokens 拦截数 +${dInt}，但压缩 tokens 收益未增加（before−after 差值增量 ${dSave}）；未观察到压缩收益，未标记已验证。`,
-          en: `ecotokens interceptions +${dInt}, but compressed token savings did not grow (before−after delta ${dSave}); no compression gain observed, not verified.`,
+          zh: `ecotokens 拦截数 +${dInt}，但压缩 tokens 收益未增加（before−after 差值增量 ${dSave}）；本次验证证据不足，不影响上方配置状态。`,
+          en: `ecotokens interceptions +${dInt}, but compressed token savings did not grow (before−after delta ${dSave}); this check has insufficient evidence and does not affect the configured status above.`,
         },
       };
     if (!targetActive)
@@ -655,8 +655,8 @@ export async function autoCheck(
       pending: true,
       checkedAt: now,
       note: {
-        zh: `RTK 命令数 +${dCmd}，但节省 tokens 未增加（+${dTok}）；未观察到压缩收益，未标记已验证。`,
-        en: `RTK commands +${dCmd}, but saved tokens did not grow (+${dTok}); no compression gain observed, not verified.`,
+        zh: `RTK 命令数 +${dCmd}，但节省 tokens 未增加（+${dTok}）；本次验证证据不足，不影响上方配置状态。`,
+        en: `RTK commands +${dCmd}, but saved tokens did not grow (+${dTok}); this check has insufficient evidence and does not affect the configured status above.`,
       },
     };
   if (!targetActive)
